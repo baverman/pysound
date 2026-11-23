@@ -52,6 +52,7 @@ class App[T]:
         self._groups: dict[int, Container] = {}
         self._state: T | None = None
         self._syncing = False
+        self._scope: Any | None = None
 
     @property
     def state(self) -> T | None:
@@ -110,7 +111,16 @@ class App[T]:
         self.build()
         if self.window is None:
             raise RuntimeError('app window was not built')
+        self._open_scope()
         self.window.mainloop()
+
+    def _open_scope(self) -> None:
+        from .scope import Scope
+
+        if self.window is None:
+            raise RuntimeError('app window was not built')
+        if self._scope is None or self._scope._closed:
+            self._scope = Scope(self.window)
 
     def play(self, generator: Any) -> None:
         """Run a pysound generator while this app owns the main loop."""
@@ -120,6 +130,7 @@ class App[T]:
         self.build()
         if self._state is None:
             raise RuntimeError('no state is bound')
+        self._open_scope()
         stop = threading.Event()
         worker = threading.Thread(
             target=scream(play),

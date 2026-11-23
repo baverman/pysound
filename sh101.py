@@ -7,7 +7,7 @@ import numpy as np
 import pysound as ps
 from pysound import (
     dcfilter, filters, line, noise, phasor, phasor_apply, poly_saw, poly_square, shold,
-    sinsum, square_partials)
+    sinsum, square_partials, tap)
 from pysound.gui import VScale, field, pow2
 
 square_t = sinsum(2048, square_partials(20))

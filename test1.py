@@ -5,7 +5,6 @@ import sh101
 # import dfam
 from pysound import BUFSIZE, FREQ, Player, gui, kbd_player, mono, tntparser
 from pysound.gui import field
-from pysound.gui import field
 
 
 @dataclass(kw_only=True)
@@ -41,7 +40,7 @@ def gen(ctl):
     kp = kbd_player(channel=0)
     while True:
         kp(ctl, player)
-        seq(player, taker, ctl.tempo)
+        # seq(player, taker, ctl.tempo)
         yield player()
 
 
