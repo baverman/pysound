@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import math
+
+from .backend_sdl2 import SdlApplication
+from .layout import Align, Dynamic
+from .widgets import Button, Label
+from .widgets.frame import Frame
+from .widgets.grid import Cell, Grid, HStack, VStack
+from .widgets.knob import Knob
+from .widgets.segmented import SegmentedSelector
+from .widgets.slider import Slider
+from .widgets.waveform import Waveform
+
+
+def make_widget_panel() -> Grid:
+    def status_text() -> str:
+        return (
+            f'Level: {level.value:.2f}   Offset: {offset.value:+.2f}   Cycles: {cycles.value:.0f}'
+        )
+
+    def preview_samples() -> list[float]:
+        samples = []
+        for index in range(400):
+            phase = index / 400 * cycles.value
+            sine = math.sin(math.tau * phase)
+            match shape.selected:
+                case 1:
+                    sample = 2 * math.asin(sine) / math.pi
+                case 2:
+                    sample = 1.0 if sine >= 0 else -1.0
+                case _:
+                    sample = sine
+            samples.append(level.value * sample + offset.value)
+        return samples
+
+    def refresh(_: Slider | Knob | SegmentedSelector | None = None) -> None:
+        status.text = status_text()
+        waveform.set_samples(preview_samples())
+
+    level = Slider(value=0.6, action=refresh)
+    offset = Slider(minimum=-0.4, maximum=0.4, orientation='vertical', action=refresh)
+    cycles = Knob(minimum=1, maximum=8, value=3, step=1, action=refresh)
+    shape = SegmentedSelector(
+        ('Sine', 'Triangle', 'Square'), orientation='vertical', action=refresh
+    )
+    waveform = Waveform(preview_samples(), size=(400, 100))
+    status = Label(status_text(), width=400)
+
+    def reset(_: Button) -> None:
+        level.value, offset.value, cycles.value, shape.selected = 0.6, 0, 3, 0
+        refresh()
+
+    controls = HStack(
+        VStack(Label('Level'), level, gap=8),
+        VStack(Label('Offset'), offset, gap=8),
+        VStack(Label('Cycles'), cycles, gap=8),
+        VStack(Label('Shape'), shape, gap=8),
+        gap=16,
+    )
+    content = Frame(
+        VStack(
+            controls,
+            waveform,
+            status,
+            Cell(Button('Reset', action=reset), horizontal=Align.START),
+            gap=12,
+        ),
+        label='SUI widgets',
+    )
+    return Grid(
+        Cell(content, horizontal=Align.CENTER, vertical=Align.CENTER),
+        columns=[Dynamic()],
+        rows=[Dynamic()],
+        padding=16,
+    )
+
+
+def main() -> None:
+    application = SdlApplication()
+    window = application.create_window('SUI widget demo', (530, 460))
+    window.set_root(make_widget_panel())
+    application.run()
+
+
+if __name__ == '__main__':
+    main()

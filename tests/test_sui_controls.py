@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import cairo
+import pytest
+
+from pysound.sui import Frame, Knob, Label, Rect, SdlApplication, SegmentedSelector, Slider
+from pysound.sui.events import EventDispatcher, EventType, PointerEvent
+from pysound.sui.styles import LIGHT_THEME
+from pysound.sui.widget_demo import make_widget_panel
+
+
+def test_frame_wraps_content_and_resolves_its_own_style() -> None:
+    child = Label('Content', height=20)
+    frame = Frame(child, style={'padding': 5, 'bg': 'accent'})
+    frame._apply_theme(LIGHT_THEME)
+    before = frame.size
+
+    assert tuple(frame.iter_children()) == (child,)
+    assert frame.style.bg == LIGHT_THEME.palette['accent']
+    assert before[0] == child.size[0] + 10
+    frame.layout(Rect(0, 0, 120, 60))
+    assert child.bounds.x == 5
+    assert child.bounds.width == 110
+    assert frame.hit_test(6, child.bounds.y + 1) is child
+    assert frame.hit_test(2, 2) is frame
+
+    child.text = 'A much longer content label'
+    assert frame.size[0] > before[0]
+
+
+def test_frame_label_does_not_change_geometry() -> None:
+    children = [Label('Content'), Label('Content')]
+    plain = Frame(children[0])
+    labeled = Frame(children[1], label='A label much wider than the frame')
+    for frame in (plain, labeled):
+        frame._apply_theme(LIGHT_THEME)
+        frame.layout(Rect(0, 0, *frame.size))
+
+    assert plain.size == labeled.size
+    assert children[0].bounds == children[1].bounds
+
+
+def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    class RecordingLabel(Label):
+        def draw(self, context: cairo.Context[cairo.ImageSurface], damage: Rect) -> None:
+            drawn.append(self)
+            super().draw(context, damage)
+
+    drawn: list[Label] = []
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        child = RecordingLabel('Content')
+        frame = Frame(child)
+        window = app.create_window('Visibility test', (120, 60), scale=1)
+        window.set_root(frame)
+        assert window.render()
+        assert drawn == [child]
+
+        child.visible = False
+        drawn.clear()
+        assert window.render()
+        assert drawn == []
+
+        child.visible = True
+        frame.visible = False
+        assert window.render()
+        assert drawn == []
+    finally:
+        app.close()
+
+
+def test_slider_drag_and_programmatic_update() -> None:
+    changes: list[float] = []
+    slider = Slider(maximum=10, step=2, action=lambda source: changes.append(source.value))
+    slider.value = 3.2
+    assert slider.value == 4
+    assert changes == []
+    slider.layout(Rect(0, 0, 160, 24))
+    dispatcher = EventDispatcher(slider)
+
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 8, 8, 8, 8, 1))
+    assert dispatcher.captured is slider
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 200, 8, 200, 8))
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 200, 8, 200, 8, 1))
+
+    assert dispatcher.captured is None
+    assert changes == [0, 10]
+
+
+def test_knob_drag_and_wheel() -> None:
+    changes: list[float] = []
+    knob = Knob(maximum=10, value=2, step=1, action=lambda source: changes.append(source.value))
+    knob.layout(Rect(0, 0, 72, 72))
+    dispatcher = EventDispatcher(knob)
+
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 36, 36, 36, 36, 1))
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 36, -12, 36, -12))
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 36, -12, 36, -12, 1))
+    dispatcher.dispatch(PointerEvent(EventType.WHEEL, 36, 36, 36, 36, wheel_y=-1))
+
+    assert dispatcher.captured is None
+    assert changes == [6, 5]
+
+
+def test_selector_reports_user_changes_only() -> None:
+    changes: list[int] = []
+    selector = SegmentedSelector(
+        ('One', 'Two'), action=lambda source: changes.append(source.selected)
+    )
+    selector._apply_theme(LIGHT_THEME)
+    selector.layout(Rect(0, 0, *selector.size))
+    first = next(selector.iter_children())
+    selector.selected = 1
+    assert changes == []
+    dispatcher = EventDispatcher(selector)
+    x, y = first.bounds.x + 1, first.bounds.y + 1
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, x, y, x, y, 1))
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, x, y, x, y, 1))
+    assert changes == [0]
+
+
+def test_unselected_segment_highlights_on_hover() -> None:
+    selector = SegmentedSelector(('One', 'Two'), orientation='vertical')
+    selector._apply_theme(LIGHT_THEME)
+    width, height = selector.size
+    bounds = Rect(0, 0, width, height)
+    selector.layout(bounds)
+    _, unselected = selector.iter_children()
+    x = int(unselected.bounds.x + 4)
+    y = int(unselected.bounds.y + unselected.bounds.height / 2)
+    dispatcher = EventDispatcher(selector)
+
+    def background_pixel() -> bytes:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+        selector.draw(cairo.Context(surface), bounds)
+        surface.flush()
+        offset = y * surface.get_stride() + x * 4
+        return bytes(surface.get_data()[offset : offset + 4])
+
+    normal = background_pixel()
+    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, x, y, x, y))
+    assert background_pixel() != normal
+    assert selector.selected == 0
+
+    dispatcher.pointer_leave()
+    assert background_pixel() == normal
+
+
+def test_widget_demo_renders(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        root = make_widget_panel()
+        window = app.create_window('Widget demo', (530, 460), scale=1.0)
+        window.set_root(root)
+        assert root.size[0] <= window.size[0]
+        assert root.size[1] <= window.size[1]
+        assert window.render()
+    finally:
+        app.close()
