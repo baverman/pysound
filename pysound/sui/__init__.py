@@ -1,19 +1,20 @@
 from .backend_sdl2 import SdlApplication, SdlError, SdlWindow
+from .default_style import LIGHT_PALETTE, LIGHT_THEME
 from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
 from .font import Font
 from .layout import Align, Auto, Dynamic, Fixed
 from .styles import (
-    LIGHT_PALETTE,
-    LIGHT_THEME,
     BorderStyle,
-    ButtonStateStyle,
     ButtonStyle,
     Color,
     ColorRef,
     FontStyle,
     FrameStyle,
+    KnobStyle,
     LabelStyle,
     Palette,
+    SliderStyle,
+    TextStyle,
     Theme,
     WindowStyle,
     hex_color,
@@ -34,7 +35,6 @@ __all__ = [
     'Auto',
     'BorderStyle',
     'Button',
-    'ButtonStateStyle',
     'ButtonStyle',
     'Cell',
     'Color',
@@ -52,6 +52,7 @@ __all__ = [
     'HStack',
     'KeyEvent',
     'Knob',
+    'KnobStyle',
     'Label',
     'LabelStyle',
     'Padding',
@@ -64,7 +65,9 @@ __all__ = [
     'SegmentedSelector',
     'Size',
     'Slider',
+    'SliderStyle',
     'TextInputEvent',
+    'TextStyle',
     'Theme',
     'VStack',
     'Waveform',

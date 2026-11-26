@@ -10,15 +10,11 @@ from typing import Any
 import cairo
 
 from ..events import Event, EventMask, EventType, KeyEvent, PointerEvent, WindowEvent
-from ..font import Font
 from ..styles import (
-    ButtonStateStyle,
     ButtonStyle,
-    Color,
     LabelStyle,
     StyleOverrides,
     Theme,
-    merge_style,
 )
 from ..types import Padding, Rect, Size
 
@@ -228,7 +224,7 @@ class ContentWidget(Widget):
 
 
 class Label(Widget):
-    style: LabelStyle[Color, Font]
+    style: LabelStyle
 
     def __init__(
         self,
@@ -248,7 +244,9 @@ class Label(Widget):
         self.align = align
 
     def _resolve_style(self) -> None:
-        self.style = merge_style(self.theme.label, self._style_overrides, self.theme)
+        self.style = self.theme.resolve(
+            'label', LabelStyle, patches={'label': self._style_overrides}
+        )
 
     @property
     def text(self) -> str:
@@ -266,15 +264,15 @@ class Label(Widget):
         width = self._width
         height = self._height
         if width is None:
-            width = math.ceil(self.style.font.text_width(self._text))
+            width = math.ceil(self.style.content.font.text_width(self._text))
         if height is None:
-            height = math.ceil(self.style.font.line_height())
+            height = math.ceil(self.style.content.font.line_height())
         return width, height
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        font = self.style.font
+        font = self.style.content.font
         font.apply(context)
-        context.set_source_rgba(*self.style.fg)
+        context.set_source_rgba(*self.style.content.color)
         x = 0.0
         if self.align == 'center':
             x = (self.bounds.width - font.text_width(self._text)) / 2
@@ -285,7 +283,10 @@ class Label(Widget):
 
 
 class Button(Widget):
-    style: ButtonStyle[Color, Font]
+    style: ButtonStyle
+    hovered_style: ButtonStyle
+    pressed_style: ButtonStyle
+    disabled_style: ButtonStyle
     event_mask = EventMask.HOVER
 
     def __init__(
@@ -302,7 +303,12 @@ class Button(Widget):
         self._keyboard_pressed = False
 
     def _resolve_style(self) -> None:
-        self.style = merge_style(self.theme.button, self._style_overrides, self.theme)
+        patches = {'button': self._style_overrides}
+        schema = ButtonStyle
+        self.style = self.theme.resolve('button', schema, patches=patches)
+        self.hovered_style = self.theme.resolve('button:hovered', schema, patches=patches)
+        self.pressed_style = self.theme.resolve('button:pressed', schema, patches=patches)
+        self.disabled_style = self.theme.resolve('button:disabled', schema, patches=patches)
 
     @property
     def text(self) -> str:
@@ -317,7 +323,7 @@ class Button(Widget):
 
     @cached_property
     def size(self) -> Size:
-        width, height = self.style.font.text_size(self._text)
+        width, height = self.style.content.font.text_size(self._text)
         return (
             math.ceil(width + self.style.padding.left + self.style.padding.right),
             math.ceil(height + self.style.padding.top + self.style.padding.bottom),
@@ -386,9 +392,9 @@ class Button(Widget):
         else:
             context.fill()
 
-        font = self.style.font
+        font = state.content.font
         font.apply(context)
-        context.set_source_rgba(*state.fg)
+        context.set_source_rgba(*state.content.color)
         text_width, _ = font.text_size(self._text)
         context.move_to(
             (self.bounds.width - text_width) / 2,
@@ -396,14 +402,14 @@ class Button(Widget):
         )
         context.show_text(self._text)
 
-    def _state_style(self) -> ButtonStateStyle[Color]:
+    def _state_style(self) -> ButtonStyle:
         if not self.enabled:
-            return self.style.disabled
+            return self.disabled_style
         if self.pressed:
-            return self.style.pressed
+            return self.pressed_style
         if self.hovered:
-            return self.style.hovered
-        return self.style.normal
+            return self.hovered_style
+        return self.style
 
 
 def _rounded_rectangle(

@@ -6,14 +6,13 @@ from typing import Any
 
 import cairo
 
-from ..font import Font
-from ..styles import Color, FrameStyle, StyleOverrides, merge_style
+from ..styles import FrameStyle, StyleOverrides
 from ..types import Padding, Rect
 from . import ContentWidget, Widget, _rounded_rectangle
 
 
 class Frame(ContentWidget):
-    style: FrameStyle[Color, Font]
+    style: FrameStyle
 
     def __init__(
         self,
@@ -26,13 +25,17 @@ class Frame(ContentWidget):
         self._label = label
 
     def _resolve_style(self) -> None:
-        self.style = merge_style(self.theme.frame, self._style_overrides, self.theme)
+        self.style = self.theme.resolve(
+            'frame', FrameStyle, patches={'frame': self._style_overrides}
+        )
 
     @property
     def _content_insets(self) -> Padding:
         padding = self.style.padding
         top = max(
-            self.style.border.width, padding.top, math.ceil(self.style.font.line_height()) + 4
+            self.style.border.width,
+            padding.top,
+            math.ceil(self.style.content.font.line_height()) + 4,
         )
         return replace(padding, top=top)
 
@@ -45,7 +48,7 @@ class Frame(ContentWidget):
         border = self.style.border
         stroke = border.width
         inset = stroke / 2
-        font = self.style.font
+        font = self.style.content.font
         line_height = font.line_height()
         border_y = max(inset, line_height / 2)
         if width <= stroke or height <= border_y + inset:
@@ -74,7 +77,7 @@ class Frame(ContentWidget):
             context.rectangle(label_x, 0, label_right - label_x, line_height)
             context.clip()
             font.apply(context)
-            context.set_source_rgba(*self.style.fg)
+            context.set_source_rgba(*self.style.content.color)
             context.move_to(label_x, font.baseline(line_height))
             context.show_text(self._label)
             context.restore()
@@ -90,7 +93,7 @@ class Frame(ContentWidget):
             context.new_path()
             width, height = self.bounds.width, self.bounds.height
             start = min(width, self.style.padding.left)
-            end = min(label_right + 4, start + self.style.font.text_width(self._label) + 8)
+            end = min(label_right + 4, start + self.style.content.font.text_width(self._label) + 8)
             gap_height = min(height, border_y + border.width)
             context.rectangle(0, 0, width, height)
             context.rectangle(start, 0, end - start, gap_height)

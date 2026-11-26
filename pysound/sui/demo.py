@@ -7,7 +7,9 @@ from .widgets.grid import Cell, Grid, HStack, VStack
 
 
 def make_counter_panel() -> Grid:
-    label = Label('Total presses: 0', width=200, align='center', style={'font': {'size': 16}})
+    label = Label(
+        'Total presses: 0', width=200, align='center', style={'content': {'font': {'size': 16}}}
+    )
     presses: dict[Button, int] = {}
 
     def count_press(button: Button) -> None:

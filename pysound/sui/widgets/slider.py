@@ -7,15 +7,17 @@ from typing import Any, Literal
 import cairo
 
 from ..events import Event, EventMask, EventType, PointerEvent, WindowEvent
-from ..font import Font
-from ..styles import ButtonStyle, Color, StyleOverrides, merge_style
+from ..styles import SliderStyle, StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 
 
 class Slider(Widget):
     event_mask = EventMask.HOVER | EventMask.POINTER_MOVE
-    style: ButtonStyle[Color, Font]
+    style: SliderStyle
+    hovered_style: SliderStyle
+    pressed_style: SliderStyle
+    disabled_style: SliderStyle
 
     def __init__(
         self,
@@ -42,7 +44,12 @@ class Slider(Widget):
         self._value = self._clamp(value)
 
     def _resolve_style(self) -> None:
-        self.style = merge_style(self.theme.button, self._style_overrides, self.theme)
+        patches = {'slider': self._style_overrides}
+        schema = SliderStyle
+        self.style = self.theme.resolve('slider', schema, patches=patches)
+        self.hovered_style = self.theme.resolve('slider:hovered', schema, patches=patches)
+        self.pressed_style = self.theme.resolve('slider:pressed', schema, patches=patches)
+        self.disabled_style = self.theme.resolve('slider:disabled', schema, patches=patches)
 
     @property
     def size(self) -> Size:
@@ -118,25 +125,26 @@ class Slider(Widget):
         fraction = (self.value - self.minimum) / (self.maximum - self.minimum)
         vertical = self.orientation == 'vertical'
         position = end - fraction * (end - start) if vertical else start + fraction * (end - start)
-        state = self.style.normal
+        state = self.style
         if not self.enabled:
-            state = self.style.disabled
+            state = self.disabled_style
         elif self._dragging:
-            state = self.style.pressed
+            state = self.pressed_style
         elif self.hovered:
-            state = self.style.hovered
+            state = self.hovered_style
         first = (center, end) if vertical else (start, center)
         last = (center, start) if vertical else (end, center)
         thumb = (center, position) if vertical else (position, center)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
         context.set_line_width(min(4, start * 2))
-        context.set_source_rgba(*self.style.disabled.bg)
+        context.set_source_rgba(*state.track)
         context.move_to(*first)
         context.line_to(*last)
         context.stroke()
-        context.set_source_rgba(*state.bg)
+        context.set_source_rgba(*state.fill)
         context.move_to(*first)
         context.line_to(*thumb)
         context.stroke()
+        context.set_source_rgba(*state.indicator)
         context.arc(*thumb, start, 0, math.tau)
         context.fill()

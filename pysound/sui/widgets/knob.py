@@ -7,15 +7,17 @@ from typing import Any
 import cairo
 
 from ..events import Event, EventMask, EventType, PointerEvent, WindowEvent
-from ..font import Font
-from ..styles import ButtonStyle, Color, StyleOverrides, merge_style
+from ..styles import KnobStyle, StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 
 
 class Knob(Widget):
     event_mask = EventMask.HOVER | EventMask.POINTER_MOVE
-    style: ButtonStyle[Color, Font]
+    style: KnobStyle
+    hovered_style: KnobStyle
+    pressed_style: KnobStyle
+    disabled_style: KnobStyle
 
     def __init__(
         self,
@@ -38,7 +40,12 @@ class Knob(Widget):
         self._value = self._clamp(value)
 
     def _resolve_style(self) -> None:
-        self.style = merge_style(self.theme.button, self._style_overrides, self.theme)
+        patches = {'knob': self._style_overrides}
+        schema = KnobStyle
+        self.style = self.theme.resolve('knob', schema, patches=patches)
+        self.hovered_style = self.theme.resolve('knob:hovered', schema, patches=patches)
+        self.pressed_style = self.theme.resolve('knob:pressed', schema, patches=patches)
+        self.disabled_style = self.theme.resolve('knob:disabled', schema, patches=patches)
 
     @property
     def size(self) -> Size:
@@ -105,24 +112,24 @@ class Knob(Widget):
             return
         start, end = math.radians(135), math.radians(405)
         angle = start + (end - start) * (self.value - self.minimum) / (self.maximum - self.minimum)
-        state = self.style.normal
+        state = self.style
         if not self.enabled:
-            state = self.style.disabled
+            state = self.disabled_style
         elif self._drag is not None:
-            state = self.style.pressed
+            state = self.pressed_style
         elif self.hovered:
-            state = self.style.hovered
+            state = self.hovered_style
         context.set_line_width(radius * 0.12)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
-        context.set_source_rgba(*self.style.disabled.bg)
+        context.set_source_rgba(*state.track)
         context.arc(x, y, radius * 0.86, start, end)
         context.stroke()
-        context.set_source_rgba(*state.bg)
+        context.set_source_rgba(*state.fill)
         context.arc(x, y, radius * 0.86, start, angle)
         context.stroke()
         context.arc(x, y, radius * 0.65, 0, math.tau)
         context.fill()
-        context.set_source_rgba(*state.fg)
+        context.set_source_rgba(*state.indicator)
         context.move_to(x + math.cos(angle) * radius * 0.28, y + math.sin(angle) * radius * 0.28)
         context.line_to(x + math.cos(angle) * radius * 0.47, y + math.sin(angle) * radius * 0.47)
         context.stroke()

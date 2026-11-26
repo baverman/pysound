@@ -4,8 +4,8 @@ import cairo
 import pytest
 
 from pysound.sui import Frame, Knob, Label, Rect, SdlApplication, SegmentedSelector, Slider
+from pysound.sui.default_style import LIGHT_THEME
 from pysound.sui.events import EventDispatcher, EventType, PointerEvent
-from pysound.sui.styles import LIGHT_THEME
 from pysound.sui.widget_demo import make_widget_panel
 from pysound.sui.widgets import RootWidget
 

@@ -8,9 +8,10 @@ import pytest
 import sdl2
 
 from pysound.sui.backend_sdl2 import SdlApplication
+from pysound.sui.default_style import LIGHT_PALETTE, LIGHT_THEME
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
 from pysound.sui.layout import Align, Auto, CellPlacement, Dynamic, Fixed, GridLayout
-from pysound.sui.styles import LIGHT_PALETTE, LIGHT_THEME, Theme, hex_color
+from pysound.sui.styles import hex_color
 from pysound.sui.types import Padding, Rect
 from pysound.sui.widgets import Button, Label, RootWidget
 from pysound.sui.widgets.grid import Cell, Grid, HStack
@@ -67,7 +68,7 @@ def test_label_with_set_height_invalidates_layout_when_width_changes() -> None:
 
 @pytest.mark.parametrize('widget_type', [Label, Button])
 def test_text_invalidates_layout_only_when_size_changes(widget_type: type[Label | Button]) -> None:
-    widget = widget_type('1', style={'font': {'family': 'monospace'}})
+    widget = widget_type('1', style={'content': {'font': {'family': 'monospace'}}})
     parent = RootWidget()
     parent._adopt(widget)
     widget.set_theme(LIGHT_THEME)
@@ -447,13 +448,13 @@ def test_hex_color_supports_opacity() -> None:
 
 def test_local_style_override_resolves_to_concrete_color() -> None:
     default = Label('default')
-    overridden = Label('overridden', style={'fg': 'secondary'})
+    overridden = Label('overridden', style={'content': {'color': 'secondary'}})
 
     default.set_theme(LIGHT_THEME)
     overridden.set_theme(LIGHT_THEME)
 
-    assert default.style.fg == LIGHT_PALETTE['base_content']
-    assert overridden.style.fg == LIGHT_PALETTE['secondary']
+    assert default.style.content.color == LIGHT_PALETTE['base_content']
+    assert overridden.style.content.color == LIGHT_PALETTE['secondary']
 
 
 def test_set_theme_replaces_theme_throughout_the_subtree() -> None:
@@ -465,23 +466,21 @@ def test_set_theme_replaces_theme_throughout_the_subtree() -> None:
     root = HStack(row)
 
     row.set_theme(theme)
-    assert label.style.fg == palette['base_content']
+    assert label.style.content.color == palette['base_content']
 
     root.set_theme(LIGHT_THEME)
     assert row.theme is LIGHT_THEME
     assert label.theme is LIGHT_THEME
-    assert label.style.fg == LIGHT_PALETTE['base_content']
+    assert label.style.content.color == LIGHT_PALETTE['base_content']
 
 
-def test_unknown_style_property_is_rejected_during_theme_application() -> None:
-    label = Label('broken', style={'wat': True})
+def test_button_state_inherits_and_overrides_style() -> None:
+    button = Button('Press', style={'border': {'radius': 8}, 'content': {'font': {'size': 18}}})
+    button.set_theme(LIGHT_THEME)
 
-    with pytest.raises(TypeError, match='unknown style properties: wat'):
-        label.set_theme(LIGHT_THEME)
-
-
-def test_theme_type_uses_semantic_style_definitions() -> None:
-    theme: Theme = LIGHT_THEME
-
-    assert theme.label.fg == 'base_content'
-    assert theme.button.normal.bg == 'accent'
+    assert button.style.bg == LIGHT_PALETTE['accent']
+    assert button.hovered_style.bg == LIGHT_PALETTE['accent_hovered']
+    assert button.hovered_style.border.color == LIGHT_PALETTE['accent_hovered']
+    assert button.hovered_style.border.radius == 8
+    assert button.hovered_style.content.font is button.style.content.font
+    assert button.style.content.font.size == 18

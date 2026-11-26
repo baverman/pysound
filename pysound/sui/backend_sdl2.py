@@ -9,6 +9,7 @@ from typing import Any
 import cairo
 import sdl2  # type: ignore[import-untyped]
 
+from .default_style import LIGHT_THEME
 from .events import (
     EventDispatcher,
     EventType,
@@ -17,7 +18,7 @@ from .events import (
     TextInputEvent,
     WindowEvent,
 )
-from .styles import LIGHT_THEME, Color, Theme, WindowStyle, merge_style
+from .styles import Theme, WindowStyle
 from .types import Rect, Size
 from .widgets import RootWidget, Widget
 
@@ -52,7 +53,7 @@ class SdlWindow:
         self.application = application
         self.scale = float(scale)
         self.theme = theme
-        self.style: WindowStyle[Color] = merge_style(theme.window, {}, theme)
+        self.style = theme.resolve('window', WindowStyle)
         self.root: Widget | None = None
         self.dispatcher: EventDispatcher | None = None
         self._root_parent = RootWidget()

@@ -6,7 +6,7 @@ from typing import Any, Literal
 import cairo
 
 from ..layout import Auto
-from ..styles import StyleOverrides
+from ..styles import Color, StyleOverrides
 from ..types import Rect
 from . import Button, _rounded_rectangle
 from .grid import Grid
@@ -18,9 +18,10 @@ class _Segment(Button):
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
         width, height = self.bounds.width, self.bounds.height
         enabled = self.enabled and self.parent.enabled
+        state = self._state_style() if enabled else self.disabled_style
+        bg: Color | None
         if self.selected:
-            state = self._state_style() if enabled else self.style.disabled
-            bg, fg = state.bg, state.fg
+            bg, fg = state.bg, state.content.color
         else:
             bg = self.theme.resolve_color('border') if enabled and self.hovered else None
             fg = self.theme.resolve_color('base_content' if enabled else 'disabled_content')
@@ -28,7 +29,7 @@ class _Segment(Button):
             _rounded_rectangle(context, 1, 1, width - 2, height - 2, 4)
             context.set_source_rgba(*bg)
             context.fill()
-        font = self.style.font
+        font = state.content.font
         font.apply(context)
         context.set_source_rgba(*fg)
         x = (width - font.text_width(self.text)) / 2
