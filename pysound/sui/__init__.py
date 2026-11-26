@@ -1,5 +1,5 @@
 from .backend_sdl2 import SdlApplication, SdlError, SdlWindow
-from .default_style import LIGHT_PALETTE, LIGHT_THEME
+from .default_style import LIGHT_THEME
 from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
 from .font import Font
 from .layout import Align, Auto, Dynamic, Fixed
@@ -7,12 +7,10 @@ from .styles import (
     BorderStyle,
     ButtonStyle,
     Color,
-    ColorRef,
     FontStyle,
     FrameStyle,
     KnobStyle,
     LabelStyle,
-    Palette,
     SliderStyle,
     TextStyle,
     Theme,
@@ -29,7 +27,6 @@ from .widgets.slider import Slider
 from .widgets.waveform import Waveform
 
 __all__ = [
-    'LIGHT_PALETTE',
     'LIGHT_THEME',
     'Align',
     'Auto',
@@ -38,7 +35,6 @@ __all__ = [
     'ButtonStyle',
     'Cell',
     'Color',
-    'ColorRef',
     'ContentWidget',
     'Dynamic',
     'EventMask',
@@ -56,7 +52,6 @@ __all__ = [
     'Label',
     'LabelStyle',
     'Padding',
-    'Palette',
     'PointerEvent',
     'Rect',
     'SdlApplication',

@@ -8,9 +8,10 @@ import pytest
 import sdl2
 
 from pysound.sui.backend_sdl2 import SdlApplication
-from pysound.sui.default_style import LIGHT_PALETTE, LIGHT_THEME
+from pysound.sui.default_style import LIGHT_THEME
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
 from pysound.sui.layout import Align, Auto, CellPlacement, Dynamic, Fixed, GridLayout
+from pysound.sui.oklab import shift_lightness
 from pysound.sui.styles import hex_color
 from pysound.sui.types import Padding, Rect
 from pysound.sui.widgets import Button, Label, RootWidget
@@ -448,39 +449,38 @@ def test_hex_color_supports_opacity() -> None:
 
 def test_local_style_override_resolves_to_concrete_color() -> None:
     default = Label('default')
-    overridden = Label('overridden', style={'content': {'color': 'secondary'}})
+    overridden = Label('overridden', style={'content': {'color': {'ref': 'color_secondary'}}})
 
     default.set_theme(LIGHT_THEME)
     overridden.set_theme(LIGHT_THEME)
 
-    assert default.style.content.color == LIGHT_PALETTE['base_content']
-    assert overridden.style.content.color == LIGHT_PALETTE['secondary']
+    assert default.style.content.color == hex_color('#1a1a1a')
+    assert overridden.style.content.color == hex_color('#979da2')
 
 
 def test_set_theme_replaces_theme_throughout_the_subtree() -> None:
-    palette = dict(LIGHT_PALETTE)
-    palette['base_content'] = hex_color('#7f1d1d')
-    theme = replace(LIGHT_THEME, palette=palette)
+    root_style = dict(LIGHT_THEME.styles['root'], color_content='#7f1d1d')
+    theme = replace(LIGHT_THEME, styles=dict(LIGHT_THEME.styles, root=root_style))
     label = Label('themed')
     row = HStack(label)
     root = HStack(row)
 
     row.set_theme(theme)
-    assert label.style.content.color == palette['base_content']
+    assert label.style.content.color == hex_color('#7f1d1d')
 
     root.set_theme(LIGHT_THEME)
     assert row.theme is LIGHT_THEME
     assert label.theme is LIGHT_THEME
-    assert label.style.content.color == LIGHT_PALETTE['base_content']
+    assert label.style.content.color == hex_color('#1a1a1a')
 
 
 def test_button_state_inherits_and_overrides_style() -> None:
     button = Button('Press', style={'border': {'radius': 8}, 'content': {'font': {'size': 18}}})
     button.set_theme(LIGHT_THEME)
 
-    assert button.style.bg == LIGHT_PALETTE['accent']
-    assert button.hovered_style.bg == LIGHT_PALETTE['accent_hovered']
-    assert button.hovered_style.border.color == LIGHT_PALETTE['accent_hovered']
+    assert button.style.bg == hex_color('#3b8ed0')
+    assert button.hovered_style.bg == shift_lightness(button.style.bg, -0.05)
+    assert button.hovered_style.border.color == shift_lightness(button.hovered_style.bg, -0.03)
     assert button.hovered_style.border.radius == 8
     assert button.hovered_style.content.font is button.style.content.font
     assert button.style.content.font.size == 18

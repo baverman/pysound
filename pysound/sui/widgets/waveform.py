@@ -1,21 +1,35 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 import cairo
 
+from ..styles import Color
 from ..types import Rect, Size
 from . import Widget
+
+
+@dataclass(frozen=True)
+class _WaveformStyle:
+    bg: Color
+    axis: Color
+    trace: Color
 
 
 class Waveform(Widget):
     """Draw one trace from samples in the range [-1, 1]."""
 
+    style: _WaveformStyle
+
     def __init__(self, samples: Iterable[float] = (), *, size: Size = (360, 90)) -> None:
         super().__init__()
         self._size = size
         self._samples = tuple(samples)
+
+    def _resolve_style(self) -> None:
+        self.style = self.theme.resolve('waveform', _WaveformStyle)
 
     @property
     def size(self) -> Size:
@@ -30,17 +44,17 @@ class Waveform(Widget):
             return
         width, height = self.bounds.width, self.bounds.height
         center = height / 2
-        context.set_source_rgba(*self.theme.resolve_color('base'))
+        context.set_source_rgba(*self.style.bg)
         context.rectangle(0, 0, width, height)
         context.fill()
         context.set_line_width(1)
-        context.set_source_rgba(*self.theme.resolve_color('border'))
+        context.set_source_rgba(*self.style.axis)
         context.move_to(0, center)
         context.line_to(width, center)
         context.stroke()
         if len(self._samples) < 2:
             return
-        context.set_source_rgba(*self.theme.resolve_color('accent'))
+        context.set_source_rgba(*self.style.trace)
         for index, value in enumerate(self._samples):
             x = index * (width - 1) / (len(self._samples) - 1)
             y = center - max(-1.0, min(1.0, value)) * (center - 1)

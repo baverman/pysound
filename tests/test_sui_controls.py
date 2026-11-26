@@ -6,19 +6,20 @@ import pytest
 from pysound.sui import Frame, Knob, Label, Rect, SdlApplication, SegmentedSelector, Slider
 from pysound.sui.default_style import LIGHT_THEME
 from pysound.sui.events import EventDispatcher, EventType, PointerEvent
+from pysound.sui.styles import hex_color
 from pysound.sui.widget_demo import make_widget_panel
 from pysound.sui.widgets import RootWidget
 
 
 def test_frame_wraps_content_and_resolves_its_own_style() -> None:
     child = Label('Content', height=20)
-    frame = Frame(child, style={'padding': 5, 'bg': 'accent'})
+    frame = Frame(child, style={'padding': 5, 'bg': {'ref': 'color_accent'}})
     RootWidget()._adopt(frame)
     frame.set_theme(LIGHT_THEME)
     before = frame.size
 
     assert tuple(frame.iter_children()) == (child,)
-    assert frame.style.bg == LIGHT_THEME.palette['accent']
+    assert frame.style.bg == hex_color('#3b8ed0')
     assert before[0] == child.size[0] + 10
     frame.layout(Rect(0, 0, 120, 60))
     assert child.bounds.x == 5

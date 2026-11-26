@@ -1,17 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
-from typing import cast, get_type_hints
+from typing import NotRequired, TypedDict, TypeGuard, cast, get_type_hints
 
 from ._fix_stdlib import cache
 from .font import Font, get_font
+from .oklab import shift_lightness
 from .types import Padding
 
 type Color = tuple[float, float, float, float]
-type ColorRef = Color | str
-type Palette = Mapping[str, Color]
 type StyleOverrides = Mapping[str, object]
+
+
+class StyleRef(TypedDict):
+    ref: str
+    pipe: NotRequired[list[Sequence[object]]]
 
 
 @dataclass(frozen=True)
@@ -76,29 +80,23 @@ class KnobStyle:
 
 @dataclass(frozen=True)
 class Theme:
-    palette: Palette
     styles: Mapping[str, StyleOverrides]
-
-    def __post_init__(self) -> None:
-        for name in self.styles:
-            self._expand_entry(name, {}, ())
-
-    def resolve_color(self, value: ColorRef) -> Color:
-        return self.palette[value] if isinstance(value, str) else value
 
     def resolve[S](
         self, name: str, schema: type[S], *, patches: Mapping[str, StyleOverrides] | None = None
     ) -> S:
         """Resolve an entry and build a dataclass. Patches apply before inheritance."""
-        return cast(S, self._build(schema, self._expand_entry(name, patches or {}, ())))
+        patches = patches or {}
+        declaration = self._expand_entry(name, patches, ())
+        if name != 'root' and 'root' in self.styles:
+            declaration = _merge(self._expand_entry('root', patches, ()), declaration)
+        return cast(S, self._build(schema, _evaluate(declaration)))
 
     def _expand_entry(
         self, name: str, patches: Mapping[str, StyleOverrides], chain: tuple[str, ...]
     ) -> dict[str, object]:
         if name in chain:
             raise ValueError(f'cyclic style inheritance: {" -> ".join((*chain, name))}')
-        if name not in self.styles:
-            raise ValueError(f'unknown style: {name}')
         return self._expand(
             _merge(self.styles[name], patches.get(name, {})), patches, (*chain, name)
         )
@@ -109,9 +107,7 @@ class Theme:
         patches: Mapping[str, StyleOverrides],
         chain: tuple[str, ...],
     ) -> dict[str, object]:
-        parents = declaration.get('extends', [])
-        if not isinstance(parents, list) or not all(isinstance(parent, str) for parent in parents):
-            raise TypeError('extends must be a list of style names')
+        parents = cast(list[str], declaration.get('extends', []))
         result: dict[str, object] = {}
         for parent in parents:
             result = _merge(result, self._expand_entry(parent, patches, chain))
@@ -124,26 +120,25 @@ class Theme:
 
     def _build(self, schema: object, value: object) -> object:
         if schema is Color:
-            return self.resolve_color(cast(ColorRef, value))
+            return _as_color(value)
         if schema is Font:
             return get_font(cast(FontStyle, self._build(FontStyle, value)))
         if schema is Padding:
+            if isinstance(value, list):
+                value = tuple(value)
             return Padding.parse(cast(float | tuple[float, ...] | Padding, value))
 
         if isinstance(schema, type) and is_dataclass(schema):
-            if not isinstance(value, Mapping):
-                raise TypeError(f'{schema.__name__} requires a mapping')
+            values = cast(StyleOverrides, value)
             field_types = _style_field_types(schema)
             return schema(
                 **{
-                    key: self._build(field_type, value[key])
+                    key: self._build(field_type, values[key])
                     for key, field_type in field_types.items()
-                    if key in value
+                    if key in values
                 }
             )
-        if isinstance(schema, type) and isinstance(value, schema):
-            return value
-        raise TypeError(f'expected {schema}, got {value!r}')
+        return value
 
 
 @cache
@@ -152,13 +147,70 @@ def _style_field_types(schema: type) -> dict[str, object]:
     return {field.name: hints[field.name] for field in fields(schema)}
 
 
+def _lighter(value: object, percent: float) -> Color:
+    return shift_lightness(_as_color(value), percent / 100)
+
+
+def _darker(value: object, percent: float) -> Color:
+    return shift_lightness(_as_color(value), -percent / 100)
+
+
+_PIPE_OPERATIONS: Mapping[object, Callable[..., object]] = {
+    'lighter': _lighter,
+    'darker': _darker,
+}
+
+
+def _is_style_ref(value: object) -> TypeGuard[StyleRef]:
+    return isinstance(value, Mapping) and 'ref' in value
+
+
+def _evaluate(declaration: StyleOverrides) -> dict[str, object]:
+    resolved: dict[str, object] = {}
+    active: set[str] = set()
+
+    def lookup(name: str) -> object:
+        if name in resolved:
+            return resolved[name]
+        if name in active:
+            raise ValueError(f'cyclic style reference: {name}')
+        active.add(name)
+        resolved[name] = evaluate(declaration[name])
+        active.remove(name)
+        return resolved[name]
+
+    def evaluate(value: object) -> object:
+        if _is_style_ref(value):
+            result = lookup(value['ref'])
+            for operation, *args in value.get('pipe', []):
+                result = _PIPE_OPERATIONS[operation](result, *args)
+            return result
+        if isinstance(value, Mapping):
+            return {key: evaluate(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [evaluate(item) for item in value]
+        return value
+
+    return {name: lookup(name) for name in declaration}
+
+
+def _as_color(value: object) -> Color:
+    if isinstance(value, str):
+        return hex_color(value)
+    r, g, b, a = cast(Color, value)
+    return float(r), float(g), float(b), float(a)
+
+
 def _merge(base: StyleOverrides, patch: StyleOverrides) -> dict[str, object]:
     result = dict(base)
     for key, value in patch.items():
         current = result.get(key)
         result[key] = (
             _merge(current, value)
-            if isinstance(current, Mapping) and isinstance(value, Mapping)
+            if isinstance(current, Mapping)
+            and isinstance(value, Mapping)
+            and 'ref' not in current
+            and 'ref' not in value
             else value
         )
     return result
@@ -178,12 +230,10 @@ __all__ = [
     'BorderStyle',
     'ButtonStyle',
     'Color',
-    'ColorRef',
     'FontStyle',
     'FrameStyle',
     'KnobStyle',
     'LabelStyle',
-    'Palette',
     'SliderStyle',
     'StyleOverrides',
     'TextStyle',

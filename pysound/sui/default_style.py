@@ -1,98 +1,98 @@
-from types import MappingProxyType
-
-from .styles import Palette, Theme, hex_color
-
-LIGHT_PALETTE: Palette = MappingProxyType(
-    {
-        'primary': hex_color('#2563eb'),
-        'primary_hovered': hex_color('#1d4ed8'),
-        'primary_pressed': hex_color('#1e40af'),
-        'primary_content': hex_color('#ffffff'),
-        'secondary': hex_color('#64748b'),
-        'secondary_content': hex_color('#ffffff'),
-        'accent': hex_color('#0891b2'),
-        'accent_hovered': hex_color('#0e7490'),
-        'accent_pressed': hex_color('#155e75'),
-        'accent_content': hex_color('#ffffff'),
-        'base': hex_color('#f8fafc'),
-        'base-1': hex_color('#cbd5e1'),
-        'base_content': hex_color('#0f172a'),
-        'surface': hex_color('#ffffff'),
-        'border': hex_color('#cbd5e1'),
-        'disabled': hex_color('#e2e8f0'),
-        'disabled_content': hex_color('#94a3b8'),
-    }
-)
+from .styles import Theme
 
 LIGHT_THEME = Theme(
-    palette=LIGHT_PALETTE,
     styles={
+        'root': {
+            'color_accent': '#3b8ed0',
+            'color_content': '#1a1a1a',
+            'color_light_text': '#dce4ee',
+            'color_base': '#ebebeb',
+            'color_base_1': '#939ba2',
+            'color_surface': '#dbdbdb',
+            'color_border': '#a6a6a6',
+            'color_muted': '#bdbdbd',
+            'color_gray': '#666666',
+            'color_secondary': '#979da2',
+            'color_secondary_light': '#b3b3b3',
+        },
         'body': {
             'content': {
-                'color': 'base_content',
-                'font': {'family': 'sans-serif', 'size': 14, 'weight': 400},
+                'color': {'ref': 'color_content'},
+                'font': {'family': 'Roboto', 'size': 14, 'weight': 400},
             },
         },
-        'window': {'bg': 'base'},
+        'window': {'bg': {'ref': 'color_base'}},
         'label': {'extends': ['body']},
         'frame': {
             'extends': ['body'],
             'padding': 12,
-            'bg': 'surface',
-            'border': {'radius': 6, 'width': 1, 'color': 'border'},
+            'bg': {'ref': 'color_surface'},
+            'border': {'radius': 6, 'width': 1, 'color': {'ref': 'color_border'}},
         },
         'button': {
             'extends': ['body'],
-            'padding': (7, 12),
-            'bg': 'accent',
-            'border': {'radius': 5, 'width': 1, 'color': 'accent'},
-            'content': {'color': 'accent_content'},
+            'padding': [7, 12],
+            'bg': {'ref': 'color_accent'},
+            'border': {
+                'radius': 5,
+                'width': 1,
+                'color': {'ref': 'bg', 'pipe': [['darker', 3]]},
+            },
+            'content': {'color': {'ref': 'color_light_text'}},
         },
         'button:hovered': {
             'extends': ['button'],
-            'bg': 'accent_hovered',
-            'border': {'color': 'accent_hovered'},
+            'bg': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
         },
         'button:pressed': {
             'extends': ['button'],
-            'bg': 'accent_pressed',
-            'border': {'color': 'accent_pressed'},
+            'bg': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
         },
         'button:disabled': {
             'extends': ['button'],
-            'bg': 'disabled',
-            'border': {'color': 'border'},
-            'content': {'color': 'disabled_content'},
+            'content': {'color': {'ref': 'color_muted'}},
         },
-        'slider': {'track': 'base-1', 'fill': 'accent', 'indicator': 'accent'},
+        'slider': {
+            'track': {'ref': 'color_base_1'},
+            'fill': {'ref': 'color_gray'},
+            'indicator': {'ref': 'color_accent'},
+        },
         'slider:hovered': {
             'extends': ['slider'],
-            'fill': 'accent_hovered',
-            'indicator': 'accent_hovered',
+            'indicator': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
         },
         'slider:pressed': {
             'extends': ['slider'],
-            'fill': 'accent_pressed',
-            'indicator': 'accent_pressed',
+            'indicator': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
         },
-        'slider:disabled': {
+        'slider:disabled': {'extends': ['slider']},
+        'knob': {
             'extends': ['slider'],
-            'fill': 'disabled',
-            'indicator': 'disabled',
+            'fill': {'ref': 'color_accent'},
+            'indicator': {'ref': 'color_light_text'},
         },
-        'knob': {'extends': ['slider'], 'indicator': 'accent_content'},
         'knob:hovered': {
             'extends': ['knob'],
-            'fill': 'accent_hovered',
+            'fill': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
         },
         'knob:pressed': {
             'extends': ['knob'],
-            'fill': 'accent_pressed',
+            'fill': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
         },
         'knob:disabled': {
             'extends': ['knob'],
-            'fill': 'disabled',
-            'indicator': 'disabled_content',
+            'fill': {'ref': 'color_muted'},
+            'indicator': {'ref': 'color_muted'},
+        },
+        'segmented': {
+            'bg': {'ref': 'color_secondary'},
+            'unselected_hover': {'ref': 'color_secondary_light'},
+            'unselected_text': {'ref': 'color_light_text'},
+        },
+        'waveform': {
+            'bg': {'ref': 'color_base'},
+            'axis': {'ref': 'color_border'},
+            'trace': {'ref': 'color_accent'},
         },
     },
 )

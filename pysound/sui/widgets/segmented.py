@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import Any, Literal, cast
 
 import cairo
 
@@ -10,6 +11,13 @@ from ..styles import Color, StyleOverrides
 from ..types import Rect
 from . import Button, _rounded_rectangle
 from .grid import Grid
+
+
+@dataclass(frozen=True)
+class _SelectorStyle:
+    bg: Color
+    unselected_hover: Color
+    unselected_text: Color
 
 
 class _Segment(Button):
@@ -23,8 +31,9 @@ class _Segment(Button):
         if self.selected:
             bg, fg = state.bg, state.content.color
         else:
-            bg = self.theme.resolve_color('border') if enabled and self.hovered else None
-            fg = self.theme.resolve_color('base_content' if enabled else 'disabled_content')
+            style = cast(SegmentedSelector, self.parent).style
+            bg = style.unselected_hover if enabled and self.hovered else None
+            fg = style.unselected_text if enabled else state.content.color
         if bg is not None and width > 2 and height > 2:
             _rounded_rectangle(context, 1, 1, width - 2, height - 2, 4)
             context.set_source_rgba(*bg)
@@ -38,6 +47,8 @@ class _Segment(Button):
 
 
 class SegmentedSelector(Grid):
+    style: _SelectorStyle
+
     def __init__(
         self,
         choices: Sequence[str],
@@ -63,11 +74,14 @@ class SegmentedSelector(Grid):
             padding=2,
         )
 
+    def _resolve_style(self) -> None:
+        self.style = self.theme.resolve('segmented', _SelectorStyle)
+
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
         if min(self.bounds.width, self.bounds.height) <= 0:
             return
         _rounded_rectangle(context, 0, 0, self.bounds.width, self.bounds.height, 6)
-        context.set_source_rgba(*self.theme.resolve_color('disabled'))
+        context.set_source_rgba(*self.style.bg)
         context.fill()
         super().draw(context, damage)
 
