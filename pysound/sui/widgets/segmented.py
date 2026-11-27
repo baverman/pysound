@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import cairo
 
 from ..layout import Auto
-from ..styles import Color, StyleOverrides
+from ..styles import ButtonStyle, Color, StyleOverrides
 from ..types import Rect
 from . import Button, _rounded_rectangle
 from .grid import Grid
@@ -16,37 +16,41 @@ from .grid import Grid
 @dataclass(frozen=True)
 class _SelectorStyle:
     bg: Color
-    unselected_hover: Color
-    unselected_text: Color
 
 
 class _Segment(Button):
+    style_name = 'segment'
     selected = False
 
-    def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        width, height = self.bounds.width, self.bounds.height
-        enabled = self.enabled and self.parent.enabled
-        state = self._state_style() if enabled else self.disabled_style
-        bg: Color | None
-        if self.selected:
-            bg, fg = state.bg, state.content.color
-        else:
-            style = cast(SegmentedSelector, self.parent).style
-            bg = style.unselected_hover if enabled and self.hovered else None
-            fg = style.unselected_text if enabled else state.content.color
-        if bg is not None and width > 2 and height > 2:
-            _rounded_rectangle(context, 1, 1, width - 2, height - 2, 4)
-            context.set_source_rgba(*bg)
-            context.fill()
-        font = state.content.font
-        font.apply(context)
-        context.set_source_rgba(*fg)
-        x = (width - font.text_width(self.text)) / 2
-        context.move_to(x, font.baseline(height))
-        context.show_text(self.text)
+    def _resolve_style(self) -> None:
+        super()._resolve_style()
+        name = f'{self.style_name}:selected'
+        patches = {self.style_name: self._style_overrides}
+        self._selected_style = self.theme.resolve(name, ButtonStyle, patches=patches)
+        self._selected_hovered_style = self.theme.resolve(
+            f'{name}:hovered', ButtonStyle, patches=patches
+        )
+        self._selected_pressed_style = self.theme.resolve(
+            f'{name}:pressed', ButtonStyle, patches=patches
+        )
+        self._selected_disabled_style = self.theme.resolve(
+            f'{name}:disabled', ButtonStyle, patches=patches
+        )
+
+    def _state_style(self) -> ButtonStyle:
+        if not self.enabled or not self.parent.enabled:
+            return self._selected_disabled_style if self.selected else self.disabled_style
+        if not self.selected:
+            return super()._state_style()
+        if self.pressed:
+            return self._selected_pressed_style
+        if self.hovered:
+            return self._selected_hovered_style
+        return self._selected_style
 
 
 class SegmentedSelector(Grid):
+    style_name = 'segmented'
     style: _SelectorStyle
 
     def __init__(
@@ -75,7 +79,7 @@ class SegmentedSelector(Grid):
         )
 
     def _resolve_style(self) -> None:
-        self.style = self.theme.resolve('segmented', _SelectorStyle)
+        self.style = self.theme.resolve(self.style_name, _SelectorStyle)
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
         if min(self.bounds.width, self.bounds.height) <= 0:

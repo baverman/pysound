@@ -66,6 +66,8 @@ class FrameStyle:
 
 @dataclass(frozen=True)
 class SliderStyle:
+    thumb_radius: float
+    track_width: float
     track: Color
     fill: Color
     indicator: Color
@@ -76,6 +78,9 @@ class KnobStyle:
     track: Color
     fill: Color
     indicator: Color
+    content: TextStyle
+    arc_span: float
+    label_gap: float
 
 
 @dataclass(frozen=True)

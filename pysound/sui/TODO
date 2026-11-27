@@ -1,5 +1,2 @@
-* check theme properties for new widgets
-* automatic derived colors?
 * _adopt and _track_size should be public
-* knob should have value label
-* tweak default theme
+* consitent size

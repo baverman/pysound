@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from functools import cached_property
 from typing import Any, Literal
 
 import cairo
@@ -11,8 +12,12 @@ from ..styles import SliderStyle, StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 
+_DEFAULT_HORIZONTAL_SIZE: Size = (160, 24)
+_DEFAULT_VERTICAL_SIZE: Size = (24, 120)
+
 
 class Slider(Widget):
+    style_name = 'slider'
     event_mask = EventMask.HOVER | EventMask.POINTER_MOVE
     style: SliderStyle
     hovered_style: SliderStyle
@@ -27,6 +32,7 @@ class Slider(Widget):
         value: float = 0.0,
         step: float | None = None,
         orientation: Literal['horizontal', 'vertical'] = 'horizontal',
+        size: int | Size | None = None,
         action: Callable[[Slider], None] | None = None,
         style: StyleOverrides | None = None,
     ) -> None:
@@ -39,21 +45,28 @@ class Slider(Widget):
             raise ValueError('invalid slider orientation')
         self.minimum, self.maximum, self.step = minimum, maximum, step
         self.orientation = orientation
+        vertical = orientation == 'vertical'
+        default_size = _DEFAULT_VERTICAL_SIZE if vertical else _DEFAULT_HORIZONTAL_SIZE
+        if size is None:
+            size = default_size
+        elif isinstance(size, int):
+            size = (default_size[0], size) if vertical else (size, default_size[1])
+        self._size = size
         self.action = action
         self._dragging = False
         self._value = self._clamp(value)
 
     def _resolve_style(self) -> None:
-        patches = {'slider': self._style_overrides}
-        schema = SliderStyle
-        self.style = self.theme.resolve('slider', schema, patches=patches)
-        self.hovered_style = self.theme.resolve('slider:hovered', schema, patches=patches)
-        self.pressed_style = self.theme.resolve('slider:pressed', schema, patches=patches)
-        self.disabled_style = self.theme.resolve('slider:disabled', schema, patches=patches)
+        name = self.style_name
+        patches = {name: self._style_overrides}
+        self.style = self.theme.resolve(name, SliderStyle, patches=patches)
+        self.hovered_style = self.theme.resolve(f'{name}:hovered', SliderStyle, patches=patches)
+        self.pressed_style = self.theme.resolve(f'{name}:pressed', SliderStyle, patches=patches)
+        self.disabled_style = self.theme.resolve(f'{name}:disabled', SliderStyle, patches=patches)
 
-    @property
+    @cached_property
     def size(self) -> Size:
-        return (24, 120) if self.orientation == 'vertical' else (160, 24)
+        return self._size
 
     @property
     def value(self) -> float:
@@ -73,15 +86,15 @@ class Slider(Widget):
             value = self.minimum + round((value - self.minimum) / self.step) * self.step
         return max(self.minimum, min(self.maximum, value))
 
-    def _track(self) -> tuple[float, float, float]:
+    def _track(self, style: SliderStyle) -> tuple[float, float, float]:
         vertical = self.orientation == 'vertical'
         length = self.bounds.height if vertical else self.bounds.width
         breadth = self.bounds.width if vertical else self.bounds.height
-        radius = min(7.0, length / 2, breadth / 2)
+        radius = min(style.thumb_radius, length / 2, breadth / 2)
         return radius, length - radius, breadth / 2
 
     def _update_from_pointer(self, event: PointerEvent) -> None:
-        start, end, _ = self._track()
+        start, end, _ = self._track(self.pressed_style)
         if end <= start:
             return
         fraction = (event.y - start if self.orientation == 'vertical' else event.x - start) / (
@@ -121,10 +134,6 @@ class Slider(Widget):
             self.invalidate_paint()
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        start, end, center = self._track()
-        fraction = (self.value - self.minimum) / (self.maximum - self.minimum)
-        vertical = self.orientation == 'vertical'
-        position = end - fraction * (end - start) if vertical else start + fraction * (end - start)
         state = self.style
         if not self.enabled:
             state = self.disabled_style
@@ -132,11 +141,15 @@ class Slider(Widget):
             state = self.pressed_style
         elif self.hovered:
             state = self.hovered_style
+        start, end, center = self._track(state)
+        fraction = (self.value - self.minimum) / (self.maximum - self.minimum)
+        vertical = self.orientation == 'vertical'
+        position = end - fraction * (end - start) if vertical else start + fraction * (end - start)
         first = (center, end) if vertical else (start, center)
         last = (center, start) if vertical else (end, center)
         thumb = (center, position) if vertical else (position, center)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
-        context.set_line_width(min(4, start * 2))
+        context.set_line_width(min(state.track_width, start * 2))
         context.set_source_rgba(*state.track)
         context.move_to(*first)
         context.line_to(*last)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from functools import cached_property
 from typing import Any
 
 import cairo
@@ -11,8 +12,13 @@ from ..styles import KnobStyle, StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 
+_ARC_RADIUS_RATIO = 0.86
+_ARC_WIDTH_RATIO = 0.12
+_DISC_RADIUS_RATIO = 0.65
+
 
 class Knob(Widget):
+    style_name = 'knob'
     event_mask = EventMask.HOVER | EventMask.POINTER_MOVE
     style: KnobStyle
     hovered_style: KnobStyle
@@ -26,6 +32,7 @@ class Knob(Widget):
         maximum: float = 1.0,
         value: float = 0.0,
         step: float | None = None,
+        size: int = 64,
         action: Callable[[Knob], None] | None = None,
         style: StyleOverrides | None = None,
     ) -> None:
@@ -35,21 +42,34 @@ class Knob(Widget):
         if step is not None and (not math.isfinite(step) or step <= 0):
             raise ValueError('step must be positive and finite')
         self.minimum, self.maximum, self.step = minimum, maximum, step
+        self._diameter = size
         self.action = action
         self._drag: tuple[float, float] | None = None
         self._value = self._clamp(value)
 
     def _resolve_style(self) -> None:
-        patches = {'knob': self._style_overrides}
-        schema = KnobStyle
-        self.style = self.theme.resolve('knob', schema, patches=patches)
-        self.hovered_style = self.theme.resolve('knob:hovered', schema, patches=patches)
-        self.pressed_style = self.theme.resolve('knob:pressed', schema, patches=patches)
-        self.disabled_style = self.theme.resolve('knob:disabled', schema, patches=patches)
+        name = self.style_name
+        patches = {name: self._style_overrides}
+        self.style = self.theme.resolve(name, KnobStyle, patches=patches)
+        self.hovered_style = self.theme.resolve(f'{name}:hovered', KnobStyle, patches=patches)
+        self.pressed_style = self.theme.resolve(f'{name}:pressed', KnobStyle, patches=patches)
+        self.disabled_style = self.theme.resolve(f'{name}:disabled', KnobStyle, patches=patches)
 
-    @property
+    @cached_property
     def size(self) -> Size:
-        return 72, 72
+        label_height = math.ceil(self.style.content.font.line_height())
+        label_top = self._label_top_ratio() * self._diameter / 2 + self.style.label_gap
+        return self._diameter, math.ceil(label_top) + label_height
+
+    def _label_top_ratio(self) -> float:
+        half_span = math.radians(self.style.arc_span) / 2
+        arc_bottom = -math.cos(half_span) * _ARC_RADIUS_RATIO + _ARC_WIDTH_RATIO / 2
+        return 1 + max(_DISC_RADIUS_RATIO, arc_bottom)
+
+    def _format_value(self) -> str:
+        if abs(self.value) > 9999:
+            return str(round(self.value))
+        return f'{self.value:.4g}'
 
     @property
     def value(self) -> float:
@@ -106,11 +126,20 @@ class Knob(Widget):
                 event.handle()
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        x, y = self.bounds.width / 2, self.bounds.height / 2
-        radius = min(x, y)
+        content = self.style.content
+        font = content.font
+        label_height = math.ceil(font.line_height())
+        x = self.bounds.width / 2
+        label_top_ratio = self._label_top_ratio()
+        label_gap = self.style.label_gap
+        dial_height = self.bounds.height - label_height - label_gap
+        radius = min(self._diameter / 2, x, dial_height / label_top_ratio)
+        y = radius
         if radius <= 0:
             return
-        start, end = math.radians(135), math.radians(405)
+        span = math.radians(self.style.arc_span)
+        start = (3 * math.pi - span) / 2
+        end = start + span
         angle = start + (end - start) * (self.value - self.minimum) / (self.maximum - self.minimum)
         state = self.style
         if not self.enabled:
@@ -119,17 +148,24 @@ class Knob(Widget):
             state = self.pressed_style
         elif self.hovered:
             state = self.hovered_style
-        context.set_line_width(radius * 0.12)
+        context.set_line_width(radius * _ARC_WIDTH_RATIO)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
         context.set_source_rgba(*state.track)
-        context.arc(x, y, radius * 0.86, start, end)
+        context.arc(x, y, radius * _ARC_RADIUS_RATIO, start, end)
         context.stroke()
         context.set_source_rgba(*state.fill)
-        context.arc(x, y, radius * 0.86, start, angle)
+        context.arc(x, y, radius * _ARC_RADIUS_RATIO, start, angle)
         context.stroke()
-        context.arc(x, y, radius * 0.65, 0, math.tau)
+        context.arc(x, y, radius * _DISC_RADIUS_RATIO, 0, math.tau)
         context.fill()
         context.set_source_rgba(*state.indicator)
         context.move_to(x + math.cos(angle) * radius * 0.28, y + math.sin(angle) * radius * 0.28)
         context.line_to(x + math.cos(angle) * radius * 0.47, y + math.sin(angle) * radius * 0.47)
         context.stroke()
+
+        text = self._format_value()
+        font.apply(context)
+        context.set_source_rgba(*content.color)
+        baseline = radius * label_top_ratio + label_gap + font.baseline(label_height)
+        context.move_to(x - font.text_width(text) / 2, baseline)
+        context.show_text(text)

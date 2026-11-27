@@ -53,6 +53,8 @@ LIGHT_THEME = Theme(
             'content': {'color': {'ref': 'color_muted'}},
         },
         'slider': {
+            'thumb_radius': 7.0,
+            'track_width': 4.0,
             'track': {'ref': 'color_base_1'},
             'fill': {'ref': 'color_gray'},
             'indicator': {'ref': 'color_accent'},
@@ -67,7 +69,9 @@ LIGHT_THEME = Theme(
         },
         'slider:disabled': {'extends': ['slider']},
         'knob': {
-            'extends': ['slider'],
+            'extends': ['slider', 'body'],
+            'arc_span': 270,
+            'label_gap': 4,
             'fill': {'ref': 'color_accent'},
             'indicator': {'ref': 'color_light_text'},
         },
@@ -84,10 +88,38 @@ LIGHT_THEME = Theme(
             'fill': {'ref': 'color_muted'},
             'indicator': {'ref': 'color_muted'},
         },
-        'segmented': {
-            'bg': {'ref': 'color_secondary'},
-            'unselected_hover': {'ref': 'color_secondary_light'},
-            'unselected_text': {'ref': 'color_light_text'},
+        'segmented': {'bg': {'ref': 'color_secondary'}},
+        'segment': {
+            'extends': ['body'],
+            'padding': [7, 12],
+            'bg': '#00000000',
+            'border': {'radius': 4, 'width': 0, 'color': {'ref': 'bg'}},
+            'content': {'color': {'ref': 'color_light_text'}},
+        },
+        'segment:hovered': {
+            'extends': ['segment'],
+            'bg': {'ref': 'color_secondary_light'},
+        },
+        'segment:pressed': {'extends': ['segment:hovered']},
+        'segment:disabled': {
+            'extends': ['segment'],
+            'content': {'color': {'ref': 'color_muted'}},
+        },
+        'segment:selected': {
+            'extends': ['segment'],
+            'bg': {'ref': 'color_accent'},
+        },
+        'segment:selected:hovered': {
+            'extends': ['segment:selected'],
+            'bg': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
+        },
+        'segment:selected:pressed': {
+            'extends': ['segment:selected'],
+            'bg': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
+        },
+        'segment:selected:disabled': {
+            'extends': ['segment:selected'],
+            'content': {'color': {'ref': 'color_muted'}},
         },
         'waveform': {
             'bg': {'ref': 'color_base'},

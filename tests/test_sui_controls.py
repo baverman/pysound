@@ -75,12 +75,15 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_slider_drag_and_programmatic_update() -> None:
     changes: list[float] = []
-    slider = Slider(maximum=10, step=2, action=lambda source: changes.append(source.value))
+    slider = Slider(
+        size=(160, 24), maximum=10, step=2, action=lambda source: changes.append(source.value)
+    )
     RootWidget()._adopt(slider)
+    slider.set_theme(LIGHT_THEME)
     slider.value = 3.2
     assert slider.value == 4
     assert changes == []
-    slider.layout(Rect(0, 0, 160, 24))
+    slider.layout(Rect(0, 0, *slider.size))
     dispatcher = EventDispatcher(slider)
 
     dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 8, 8, 8, 8, 1))
@@ -96,7 +99,8 @@ def test_knob_drag_and_wheel() -> None:
     changes: list[float] = []
     knob = Knob(maximum=10, value=2, step=1, action=lambda source: changes.append(source.value))
     RootWidget()._adopt(knob)
-    knob.layout(Rect(0, 0, 72, 72))
+    knob.set_theme(LIGHT_THEME)
+    knob.layout(Rect(0, 0, *knob.size))
     dispatcher = EventDispatcher(knob)
 
     dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 36, 36, 36, 36, 1))

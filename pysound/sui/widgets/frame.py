@@ -12,6 +12,7 @@ from . import ContentWidget, Widget, _rounded_rectangle
 
 
 class Frame(ContentWidget):
+    style_name = 'frame'
     style: FrameStyle
 
     def __init__(
@@ -26,7 +27,7 @@ class Frame(ContentWidget):
 
     def _resolve_style(self) -> None:
         self.style = self.theme.resolve(
-            'frame', FrameStyle, patches={'frame': self._style_overrides}
+            self.style_name, FrameStyle, patches={self.style_name: self._style_overrides}
         )
 
     @property

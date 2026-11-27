@@ -38,8 +38,10 @@ def make_widget_panel() -> Grid:
         status.text = status_text()
         waveform.set_samples(preview_samples())
 
-    level = Slider(value=0.6, action=refresh)
-    offset = Slider(minimum=-0.4, maximum=0.4, orientation='vertical', action=refresh)
+    level = Slider(size=(160, 24), value=0.6, action=refresh)
+    offset = Slider(
+        size=(24, 120), minimum=-0.4, maximum=0.4, orientation='vertical', action=refresh
+    )
     cycles = Knob(minimum=1, maximum=8, value=3, step=1, action=refresh)
     shape = SegmentedSelector(
         ('Sine', 'Triangle', 'Square'), orientation='vertical', action=refresh

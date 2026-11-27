@@ -3,9 +3,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from copy import deepcopy
 from functools import cached_property
-from typing import Any
+from typing import Any, ClassVar
 
 import cairo
 
@@ -20,6 +19,7 @@ from ..types import Padding, Rect, Size
 
 
 class Widget:
+    style_name: ClassVar[str]
     _sui_widget = True
     parent: Widget
     theme: Theme
@@ -34,7 +34,7 @@ class Widget:
         self._visible = True
         self._enabled = True
         self._hovered = False
-        self._style_overrides = deepcopy(dict(style or {}))
+        self._style_overrides = style if style is not None else {}
 
     def _adopt(self, child: Widget) -> None:
         if 'parent' in child.__dict__:
@@ -224,6 +224,7 @@ class ContentWidget(Widget):
 
 
 class Label(Widget):
+    style_name = 'label'
     style: LabelStyle
 
     def __init__(
@@ -245,7 +246,7 @@ class Label(Widget):
 
     def _resolve_style(self) -> None:
         self.style = self.theme.resolve(
-            'label', LabelStyle, patches={'label': self._style_overrides}
+            self.style_name, LabelStyle, patches={self.style_name: self._style_overrides}
         )
 
     @property
@@ -283,6 +284,7 @@ class Label(Widget):
 
 
 class Button(Widget):
+    style_name = 'button'
     style: ButtonStyle
     hovered_style: ButtonStyle
     pressed_style: ButtonStyle
@@ -303,12 +305,12 @@ class Button(Widget):
         self._keyboard_pressed = False
 
     def _resolve_style(self) -> None:
-        patches = {'button': self._style_overrides}
-        schema = ButtonStyle
-        self.style = self.theme.resolve('button', schema, patches=patches)
-        self.hovered_style = self.theme.resolve('button:hovered', schema, patches=patches)
-        self.pressed_style = self.theme.resolve('button:pressed', schema, patches=patches)
-        self.disabled_style = self.theme.resolve('button:disabled', schema, patches=patches)
+        name = self.style_name
+        patches = {name: self._style_overrides}
+        self.style = self.theme.resolve(name, ButtonStyle, patches=patches)
+        self.hovered_style = self.theme.resolve(f'{name}:hovered', ButtonStyle, patches=patches)
+        self.pressed_style = self.theme.resolve(f'{name}:pressed', ButtonStyle, patches=patches)
+        self.disabled_style = self.theme.resolve(f'{name}:disabled', ButtonStyle, patches=patches)
 
     @property
     def text(self) -> str:

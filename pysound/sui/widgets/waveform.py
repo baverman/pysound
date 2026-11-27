@@ -21,6 +21,7 @@ class _WaveformStyle:
 class Waveform(Widget):
     """Draw one trace from samples in the range [-1, 1]."""
 
+    style_name = 'waveform'
     style: _WaveformStyle
 
     def __init__(self, samples: Iterable[float] = (), *, size: Size = (360, 90)) -> None:
@@ -29,7 +30,7 @@ class Waveform(Widget):
         self._samples = tuple(samples)
 
     def _resolve_style(self) -> None:
-        self.style = self.theme.resolve('waveform', _WaveformStyle)
+        self.style = self.theme.resolve(self.style_name, _WaveformStyle)
 
     @property
     def size(self) -> Size:
