@@ -32,7 +32,7 @@ class Knob(Widget):
         maximum: float = 1.0,
         value: float = 0.0,
         step: float | None = None,
-        size: int = 64,
+        size: int | None = None,
         action: Callable[[Knob], None] | None = None,
         style: StyleOverrides | None = None,
     ) -> None:
@@ -58,8 +58,9 @@ class Knob(Widget):
     @cached_property
     def size(self) -> Size:
         label_height = math.ceil(self.style.content.font.line_height())
-        label_top = self._label_top_ratio() * self._diameter / 2 + self.style.label_gap
-        return self._diameter, math.ceil(label_top) + label_height
+        diameter = self.style.size if self._diameter is None else self._diameter
+        label_top = self._label_top_ratio() * diameter / 2 + self.style.label_gap
+        return diameter, math.ceil(label_top) + label_height
 
     def _label_top_ratio(self) -> float:
         half_span = math.radians(self.style.arc_span) / 2
@@ -133,7 +134,7 @@ class Knob(Widget):
         label_top_ratio = self._label_top_ratio()
         label_gap = self.style.label_gap
         dial_height = self.bounds.height - label_height - label_gap
-        radius = min(self._diameter / 2, x, dial_height / label_top_ratio)
+        radius = min(self.size[0] / 2, x, dial_height / label_top_ratio)
         y = radius
         if radius <= 0:
             return

@@ -53,6 +53,8 @@ LIGHT_THEME = Theme(
             'content': {'color': {'ref': 'color_muted'}},
         },
         'slider': {
+            'horizontal_size': [160, 24],
+            'vertical_size': [24, 120],
             'thumb_radius': 7.0,
             'track_width': 4.0,
             'track': {'ref': 'color_base_1'},
@@ -69,6 +71,7 @@ LIGHT_THEME = Theme(
         },
         'slider:disabled': {'extends': ['slider']},
         'knob': {
+            'size': 64,
             'extends': ['slider', 'body'],
             'arc_span': 270,
             'label_gap': 4,
@@ -122,6 +125,7 @@ LIGHT_THEME = Theme(
             'content': {'color': {'ref': 'color_muted'}},
         },
         'waveform': {
+            'size': [360, 90],
             'bg': {'ref': 'color_base'},
             'axis': {'ref': 'color_border'},
             'trace': {'ref': 'color_accent'},

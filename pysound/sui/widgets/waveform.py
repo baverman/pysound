@@ -13,6 +13,7 @@ from . import Widget
 
 @dataclass(frozen=True)
 class _WaveformStyle:
+    size: Size
     bg: Color
     axis: Color
     trace: Color
@@ -24,7 +25,7 @@ class Waveform(Widget):
     style_name = 'waveform'
     style: _WaveformStyle
 
-    def __init__(self, samples: Iterable[float] = (), *, size: Size = (360, 90)) -> None:
+    def __init__(self, samples: Iterable[float] = (), *, size: Size | None = None) -> None:
         super().__init__()
         self._size = size
         self._samples = tuple(samples)
@@ -34,7 +35,7 @@ class Waveform(Widget):
 
     @property
     def size(self) -> Size:
-        return self._size
+        return self.style.size if self._size is None else self._size
 
     def set_samples(self, samples: Iterable[float]) -> None:
         self._samples = tuple(samples)

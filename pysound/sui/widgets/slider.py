@@ -12,9 +12,6 @@ from ..styles import SliderStyle, StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 
-_DEFAULT_HORIZONTAL_SIZE: Size = (160, 24)
-_DEFAULT_VERTICAL_SIZE: Size = (24, 120)
-
 
 class Slider(Widget):
     style_name = 'slider'
@@ -45,12 +42,6 @@ class Slider(Widget):
             raise ValueError('invalid slider orientation')
         self.minimum, self.maximum, self.step = minimum, maximum, step
         self.orientation = orientation
-        vertical = orientation == 'vertical'
-        default_size = _DEFAULT_VERTICAL_SIZE if vertical else _DEFAULT_HORIZONTAL_SIZE
-        if size is None:
-            size = default_size
-        elif isinstance(size, int):
-            size = (default_size[0], size) if vertical else (size, default_size[1])
         self._size = size
         self.action = action
         self._dragging = False
@@ -66,7 +57,13 @@ class Slider(Widget):
 
     @cached_property
     def size(self) -> Size:
-        return self._size
+        if isinstance(self._size, tuple):
+            return self._size
+        if self.orientation == 'vertical':
+            width, height = self.style.vertical_size
+            return width, height if self._size is None else self._size
+        width, height = self.style.horizontal_size
+        return width if self._size is None else self._size, height
 
     @property
     def value(self) -> float:

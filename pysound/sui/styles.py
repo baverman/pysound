@@ -7,7 +7,7 @@ from typing import NotRequired, TypedDict, TypeGuard, cast, get_type_hints
 from ._fix_stdlib import cache
 from .font import Font, get_font
 from .oklab import shift_lightness
-from .types import Padding
+from .types import Padding, Size
 
 type Color = tuple[float, float, float, float]
 type StyleOverrides = Mapping[str, object]
@@ -66,6 +66,8 @@ class FrameStyle:
 
 @dataclass(frozen=True)
 class SliderStyle:
+    horizontal_size: Size
+    vertical_size: Size
     thumb_radius: float
     track_width: float
     track: Color
@@ -75,6 +77,7 @@ class SliderStyle:
 
 @dataclass(frozen=True)
 class KnobStyle:
+    size: int
     track: Color
     fill: Color
     indicator: Color
@@ -126,6 +129,8 @@ class Theme:
     def _build(self, schema: object, value: object) -> object:
         if schema is Color:
             return _as_color(value)
+        if schema is Size and isinstance(value, list):
+            return tuple(value)
         if schema is Font:
             return get_font(cast(FontStyle, self._build(FontStyle, value)))
         if schema is Padding:
