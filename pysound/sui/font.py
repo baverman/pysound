@@ -1,13 +1,18 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import Any
 
 import cairo
 
 from ._fix_stdlib import cache
 
-if TYPE_CHECKING:
-    from .styles import FontStyle
+
+@dataclass(frozen=True)
+class FontStyle:
+    family: str
+    size: int
+    weight: int
 
 
 @cache

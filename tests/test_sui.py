@@ -8,14 +8,16 @@ import pytest
 import sdl2
 
 from pysound.sui.backend_sdl2 import SdlApplication
-from pysound.sui.default_style import LIGHT_THEME
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
 from pysound.sui.layout import Align, Auto, CellPlacement, Dynamic, Fixed, GridLayout
 from pysound.sui.oklab import shift_lightness
-from pysound.sui.styles import hex_color
+from pysound.sui.styles import LIGHT
+from pysound.sui.theme import Theme, hex_color
 from pysound.sui.types import Padding, Rect
 from pysound.sui.widgets import Button, Label, RootWidget
 from pysound.sui.widgets.grid import Cell, Grid, HStack
+
+LIGHT_THEME = Theme(LIGHT)
 
 
 def test_label_size_is_cached_until_text_changes() -> None:

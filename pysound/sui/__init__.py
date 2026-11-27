@@ -1,22 +1,19 @@
 from .backend_sdl2 import SdlApplication, SdlError, SdlWindow
-from .default_style import LIGHT_THEME
 from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
-from .font import Font
+from .font import Font, FontStyle
 from .layout import Align, Auto, Dynamic, Fixed
 from .styles import (
+    LIGHT,
     BorderStyle,
     ButtonStyle,
-    Color,
-    FontStyle,
     FrameStyle,
     KnobStyle,
     LabelStyle,
     SliderStyle,
     TextStyle,
-    Theme,
     WindowStyle,
-    hex_color,
 )
+from .theme import Color, Theme, hex_color
 from .types import Padding, Rect, Size
 from .widgets import Button, ContentWidget, Label, Widget
 from .widgets.frame import Frame
@@ -27,7 +24,7 @@ from .widgets.slider import Slider
 from .widgets.waveform import Waveform
 
 __all__ = [
-    'LIGHT_THEME',
+    'LIGHT',
     'Align',
     'Auto',
     'BorderStyle',

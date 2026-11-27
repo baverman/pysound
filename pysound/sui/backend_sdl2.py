@@ -9,7 +9,6 @@ from typing import Any
 import cairo
 import sdl2  # type: ignore[import-untyped]
 
-from .default_style import LIGHT_THEME
 from .events import (
     EventDispatcher,
     EventType,
@@ -18,7 +17,8 @@ from .events import (
     TextInputEvent,
     WindowEvent,
 )
-from .styles import Theme, WindowStyle
+from .styles import LIGHT, WindowStyle
+from .theme import Theme
 from .types import Rect, Size
 from .widgets import RootWidget, Widget
 
@@ -38,7 +38,7 @@ class SdlWindow:
         size: Size,
         *,
         scale: float | None = None,
-        theme: Theme = LIGHT_THEME,
+        theme: Theme | None = None,
         resizable: bool = True,
     ) -> None:
         if scale is None:
@@ -52,8 +52,8 @@ class SdlWindow:
             raise ValueError('scale must be a positive finite number')
         self.application = application
         self.scale = float(scale)
-        self.theme = theme
-        self.style = theme.resolve('window', WindowStyle)
+        self.theme = Theme(LIGHT) if theme is None else theme
+        self.style = self.theme.resolve('window', WindowStyle)
         self.root: Widget | None = None
         self.dispatcher: EventDispatcher | None = None
         self._root_parent = RootWidget()
@@ -280,7 +280,7 @@ class SdlApplication:
         size: Size,
         *,
         scale: float | None = None,
-        theme: Theme = LIGHT_THEME,
+        theme: Theme | None = None,
         resizable: bool = True,
     ) -> SdlWindow:
         window = SdlWindow(

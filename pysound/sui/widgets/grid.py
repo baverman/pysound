@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from ..layout import Align, Auto, CellPlacement, GridLayout, MeasuredCell, Track
-from ..styles import StyleOverrides
+from ..theme import StyleOverrides
 from ..types import Padding, Rect, Size
 from . import Widget
 

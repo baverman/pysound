@@ -4,7 +4,7 @@ import math
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .styles import Color
+    from .theme import Color
 
 type RGB = tuple[float, float, float]
 type OKLCH = tuple[float, float, float]

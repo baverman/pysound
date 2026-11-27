@@ -8,7 +8,8 @@ from typing import Any, Literal
 import cairo
 
 from ..events import Event, EventMask, EventType, PointerEvent, WindowEvent
-from ..styles import SliderStyle, StyleOverrides
+from ..styles import SliderStyle
+from ..theme import StyleOverrides
 from ..types import Rect, Size
 from . import Widget
 

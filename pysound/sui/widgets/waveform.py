@@ -1,29 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Any
 
 import cairo
 
-from ..styles import Color
+from ..styles import WaveformStyle
 from ..types import Rect, Size
 from . import Widget
-
-
-@dataclass(frozen=True)
-class _WaveformStyle:
-    size: Size
-    bg: Color
-    axis: Color
-    trace: Color
 
 
 class Waveform(Widget):
     """Draw one trace from samples in the range [-1, 1]."""
 
     style_name = 'waveform'
-    style: _WaveformStyle
+    style: WaveformStyle
 
     def __init__(self, samples: Iterable[float] = (), *, size: Size | None = None) -> None:
         super().__init__()
@@ -31,7 +22,7 @@ class Waveform(Widget):
         self._samples = tuple(samples)
 
     def _resolve_style(self) -> None:
-        self.style = self.theme.resolve(self.style_name, _WaveformStyle)
+        self.style = self.theme.resolve(self.style_name, WaveformStyle)
 
     @property
     def size(self) -> Size:

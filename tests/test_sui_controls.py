@@ -4,11 +4,13 @@ import cairo
 import pytest
 
 from pysound.sui import Frame, Knob, Label, Rect, SdlApplication, SegmentedSelector, Slider
-from pysound.sui.default_style import LIGHT_THEME
 from pysound.sui.events import EventDispatcher, EventType, PointerEvent
-from pysound.sui.styles import hex_color
+from pysound.sui.styles import LIGHT
+from pysound.sui.theme import Theme, hex_color
 from pysound.sui.widget_demo import make_widget_panel
 from pysound.sui.widgets import RootWidget
+
+LIGHT_THEME = Theme(LIGHT)
 
 
 def test_frame_wraps_content_and_resolves_its_own_style() -> None:

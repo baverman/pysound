@@ -1,21 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any, Literal
 
 import cairo
 
 from ..layout import Auto
-from ..styles import ButtonStyle, Color, StyleOverrides
+from ..styles import ButtonStyle, SegmentedSelectorStyle
+from ..theme import StyleOverrides
 from ..types import Rect
 from . import Button, _rounded_rectangle
 from .grid import Grid
-
-
-@dataclass(frozen=True)
-class _SelectorStyle:
-    bg: Color
 
 
 class _Segment(Button):
@@ -51,7 +46,7 @@ class _Segment(Button):
 
 class SegmentedSelector(Grid):
     style_name = 'segmented'
-    style: _SelectorStyle
+    style: SegmentedSelectorStyle
 
     def __init__(
         self,
@@ -79,7 +74,7 @@ class SegmentedSelector(Grid):
         )
 
     def _resolve_style(self) -> None:
-        self.style = self.theme.resolve(self.style_name, _SelectorStyle)
+        self.style = self.theme.resolve(self.style_name, SegmentedSelectorStyle)
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
         if min(self.bounds.width, self.bounds.height) <= 0:

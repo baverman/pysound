@@ -6,7 +6,8 @@ from typing import Any
 
 import cairo
 
-from ..styles import FrameStyle, StyleOverrides
+from ..styles import FrameStyle
+from ..theme import StyleOverrides
 from ..types import Padding, Rect
 from . import ContentWidget, Widget, _rounded_rectangle
 

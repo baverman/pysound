@@ -9,12 +9,8 @@ from typing import Any, ClassVar
 import cairo
 
 from ..events import Event, EventMask, EventType, KeyEvent, PointerEvent, WindowEvent
-from ..styles import (
-    ButtonStyle,
-    LabelStyle,
-    StyleOverrides,
-    Theme,
-)
+from ..styles import ButtonStyle, LabelStyle
+from ..theme import StyleOverrides, Theme
 from ..types import Padding, Rect, Size
 
 
