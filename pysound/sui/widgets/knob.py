@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from functools import cached_property
 from typing import Any
 
 import cairo
@@ -11,7 +10,7 @@ from ..events import Event, EventMask, EventType, PointerEvent, WindowEvent
 from ..styles import KnobStyle
 from ..theme import StyleOverrides
 from ..types import Rect, Size
-from . import Widget
+from . import SizeDef, Widget, draw_box
 
 _ARC_RADIUS_RATIO = 0.86
 _ARC_WIDTH_RATIO = 0.12
@@ -33,11 +32,12 @@ class Knob(Widget):
         maximum: float = 1.0,
         value: float = 0.0,
         step: float | None = None,
-        size: int | None = None,
+        size: float | None = None,
         action: Callable[[Knob], None] | None = None,
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
-        super().__init__(style=style)
+        super().__init__(style=style, minsize=minsize)
         if not (math.isfinite(minimum) and math.isfinite(maximum) and minimum < maximum):
             raise ValueError('knob requires a finite, increasing range')
         if step is not None and (not math.isfinite(step) or step <= 0):
@@ -56,12 +56,11 @@ class Knob(Widget):
         self.pressed_style = self.theme.resolve(f'{name}:pressed', KnobStyle, patches=patches)
         self.disabled_style = self.theme.resolve(f'{name}:disabled', KnobStyle, patches=patches)
 
-    @cached_property
-    def size(self) -> Size:
-        label_height = math.ceil(self.style.content.font.line_height())
+    def content_size(self) -> Size:
+        label_height = self.style.content.font.line_height()
         diameter = self.style.size if self._diameter is None else self._diameter
         label_top = self._label_top_ratio() * diameter / 2 + self.style.label_gap
-        return diameter, math.ceil(label_top) + label_height
+        return diameter, label_top + label_height
 
     def _label_top_ratio(self) -> float:
         half_span = math.radians(self.style.arc_span) / 2
@@ -128,21 +127,6 @@ class Knob(Widget):
                 event.handle()
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        content = self.style.content
-        font = content.font
-        label_height = math.ceil(font.line_height())
-        x = self.bounds.width / 2
-        label_top_ratio = self._label_top_ratio()
-        label_gap = self.style.label_gap
-        dial_height = self.bounds.height - label_height - label_gap
-        radius = min(self.size[0] / 2, x, dial_height / label_top_ratio)
-        y = radius
-        if radius <= 0:
-            return
-        span = math.radians(self.style.arc_span)
-        start = (3 * math.pi - span) / 2
-        end = start + span
-        angle = start + (end - start) * (self.value - self.minimum) / (self.maximum - self.minimum)
         state = self.style
         if not self.enabled:
             state = self.disabled_style
@@ -150,6 +134,24 @@ class Knob(Widget):
             state = self.pressed_style
         elif self.hovered:
             state = self.hovered_style
+        draw_box(context, state, Rect(0, 0, self.bounds.width, self.bounds.height))
+
+        bounds = self.content_bounds()
+        content = state.content
+        font = content.font
+        label_height = font.line_height()
+        x = bounds.x + bounds.width / 2
+        label_top_ratio = self._label_top_ratio()
+        label_gap = self.style.label_gap
+        dial_height = bounds.height - label_height - label_gap
+        radius = min(bounds.width / 2, dial_height / label_top_ratio)
+        y = bounds.y + radius
+        if radius <= 0:
+            return
+        span = math.radians(self.style.arc_span)
+        start = (3 * math.pi - span) / 2
+        end = start + span
+        angle = start + (end - start) * (self.value - self.minimum) / (self.maximum - self.minimum)
         context.set_line_width(radius * _ARC_WIDTH_RATIO)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
         context.set_source_rgba(*state.track)
@@ -168,6 +170,6 @@ class Knob(Widget):
         text = self._format_value()
         font.apply(context)
         context.set_source_rgba(*content.color)
-        baseline = radius * label_top_ratio + label_gap + font.baseline(label_height)
+        baseline = bounds.y + radius * label_top_ratio + label_gap + font.baseline(label_height)
         context.move_to(x - font.text_width(text) / 2, baseline)
         context.show_text(text)

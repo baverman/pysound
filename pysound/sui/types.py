@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-type Size = tuple[int, int]
+type Size = tuple[float, float]
 type Position = tuple[int, int]
 
 

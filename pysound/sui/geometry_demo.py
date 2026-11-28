@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from .backend_sdl3 import SdlApplication, SdlWindow
-from .layout import Align, Dynamic
-from .widgets import Button, Label
-from .widgets.grid import Cell, Grid, HStack, VStack
+from .layout import Align
+from .widgets import Button, Label, Panel
+from .widgets.grid import Cell, HStack, VStack
 
 SIDES = ('Top', 'Bottom', 'Left', 'Right')
 
@@ -32,15 +32,14 @@ class Demo:
         if window is None:
             return
         if self.child is None or self.child.closed:
-            label = Label(side, align='center')
-            content = Grid(
-                Cell(label, horizontal=Align.CENTER, vertical=Align.CENTER),
-                columns=[Dynamic()],
-                rows=[Dynamic()],
-                padding=16,
+            label = Label(side, align=(Align.CENTER, Align.CENTER))
+            content = Panel(
+                label,
+                align=(Align.CENTER, Align.CENTER),
+                style={'padding': 16},
             )
             self.child = self.application.create_window(
-                f'{side} window', (240, 120), content, owner=window
+                f'{side} window', content, (240, 120), owner=window
             )
             self.child_label = label
         elif self.child_label is not None:
@@ -59,7 +58,7 @@ class Demo:
         self.child.move_frame(tuple(round(value) for value in frames[side.lower()]))
 
 
-def make_panel(demo: Demo) -> Grid:
+def make_panel(demo: Demo) -> Panel:
     size_buttons = HStack(
         Button('Bigger', action=demo.grow),
         Button('Smaller', action=demo.shrink),
@@ -70,23 +69,22 @@ def make_panel(demo: Demo) -> Grid:
         gap=12,
     )
     content = VStack(
-        Cell(Label('Window geometry'), horizontal=Align.CENTER),
-        Cell(size_buttons, horizontal=Align.CENTER),
-        Cell(side_buttons, horizontal=Align.CENTER),
+        Cell(Label('Window geometry'), align=Align.CENTER),
+        Cell(size_buttons, align=Align.CENTER),
+        Cell(side_buttons, align=Align.CENTER),
         gap=16,
     )
-    return Grid(
-        Cell(content, horizontal=Align.CENTER, vertical=Align.CENTER),
-        columns=[Dynamic()],
-        rows=[Dynamic()],
-        padding=24,
+    return Panel(
+        content,
+        align=(Align.CENTER, Align.CENTER),
+        style={'padding': 24},
     )
 
 
 def main() -> None:
     application = SdlApplication()
     demo = Demo(application)
-    demo.window = application.create_window('Window geometry', (560, 220), make_panel(demo))
+    demo.window = application.create_window('Window geometry', make_panel(demo))
     application.run()
 
 

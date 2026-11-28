@@ -9,7 +9,7 @@ from pysound.sdl3 import ffi, lib
 from pysound.sui import backend_sdl3
 from pysound.sui.backend_sdl3 import SdlApplication
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
-from pysound.sui.layout import Align, Auto, CellPlacement, Dynamic, Fixed, GridLayout
+from pysound.sui.layout import Align, align
 from pysound.sui.oklab import shift_lightness
 from pysound.sui.styles import LIGHT
 from pysound.sui.theme import Theme, hex_color
@@ -35,7 +35,7 @@ def test_label_size_is_cached_until_text_changes() -> None:
 
 @pytest.mark.parametrize('height', [None, 24])
 def test_label_with_set_width_does_not_invalidate_layout(height: int | None) -> None:
-    label = Label('9', width=80, height=height)
+    label = Label('9', size=(80, height))
     parent = RootWidget()
     parent._adopt(label)
     label.set_theme(LIGHT_THEME)
@@ -55,7 +55,7 @@ def test_label_with_set_width_does_not_invalidate_layout(height: int | None) -> 
 
 
 def test_label_with_set_height_invalidates_layout_when_width_changes() -> None:
-    label = Label('9', height=24)
+    label = Label('9', size=(None, 24))
     parent = RootWidget()
     parent._adopt(label)
     label.set_theme(LIGHT_THEME)
@@ -92,7 +92,7 @@ def test_text_invalidates_layout_only_when_size_changes(widget_type: type[Label 
 
 def test_label_text_invalidates_grid_size() -> None:
     label = Label('one')
-    row = Grid(Cell(label), columns=[Auto()], rows=[Auto()])
+    row = Grid(label)
     parent = RootWidget()
     parent._adopt(row)
     row.set_theme(LIGHT_THEME)
@@ -106,18 +106,9 @@ def test_label_text_invalidates_grid_size() -> None:
     assert row.size[0] > before[0]
 
 
-def test_grid_layout_measures_and_arranges_without_widgets() -> None:
-    layout = GridLayout((Fixed(20), Auto(), Dynamic()), (Auto(),), column_gap=2)
-    cells = [
-        (CellPlacement(column_span=2), (40, 10)),
-        (CellPlacement(column=2, horizontal=Align.CENTER), (10, 10)),
-    ]
-
-    assert layout.measure(cells) == (52, 10)
-    rects, overflow = layout.arrange(cells, 72, 10)
-    assert rects == [Rect(0, 0, 40, 10), Rect(52, 0, 10, 10)]
-    assert overflow == (0, 0)
-    assert layout.arrange(cells, 35, 8)[1] == (7, 2)
+def test_align_never_makes_bounds_smaller_than_preferred_size() -> None:
+    assert align(Rect(0, 0, 30, 10), (40, 5), (Align.CENTER, Align.END)) == Rect(0, 5, 40, 5)
+    assert align(Rect(0, 0, 30, 10), (20, 5), (Align.STRETCH, Align.STRETCH)) == Rect(0, 0, 30, 10)
 
 
 def test_padding_parse_uses_css_order() -> None:
@@ -153,11 +144,7 @@ def test_grid_lays_out_and_dispatches_button_action() -> None:
         activations.append(source)
 
     button = Button('Press', action=activate)
-    root = Grid(
-        Cell(button, horizontal=Align.START, vertical=Align.START),
-        columns=[Auto()],
-        rows=[Auto()],
-    )
+    root = Grid(Cell(button, align=(Align.START, Align.START)))
     parent._adopt(root)
     root.set_theme(LIGHT_THEME)
     root.layout(Rect(0, 0, 200, 100))
@@ -202,7 +189,7 @@ def test_pointer_move_skips_hit_testing_without_interest() -> None:
         def hit_test(self, x: float, y: float, *, mask: EventMask = EventMask.NONE) -> None:
             pytest.fail('hit test ran without hover or motion interest')
 
-    root = UninterestedGrid(Label('decorative'), columns=[Auto()], rows=[Auto()])
+    root = UninterestedGrid(Label('decorative'))
     dispatcher = EventDispatcher()
 
     assert not dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
@@ -240,11 +227,19 @@ def test_hover_and_motion_have_separate_targets() -> None:
 
     button = HoverButton('Hover')
     root = MotionGrid(
-        Cell(button),
-        Cell(HStack(MotionLabel('motion'))),
-        Cell(HStack(PlainLabel('plain'))),
-        columns=[Fixed(100)],
-        rows=[Fixed(30)],
+        Cell(button, row=0, column=0, align=(Align.STRETCH, Align.STRETCH)),
+        Cell(
+            HStack(MotionLabel('motion')),
+            row=0,
+            column=0,
+            align=(Align.STRETCH, Align.STRETCH),
+        ),
+        Cell(
+            HStack(PlainLabel('plain')),
+            row=0,
+            column=0,
+            align=(Align.STRETCH, Align.STRETCH),
+        ),
     )
     parent = RootWidget()
     parent._adopt(root)
@@ -254,7 +249,7 @@ def test_hover_and_motion_have_separate_targets() -> None:
 
     assert dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
     assert dispatcher.hovered is button
-    assert parent.pending_damage == [Rect(0, 0, 100, 30)]
+    assert parent.pending_damage == [Rect(0, 0, button.bounds.width, button.bounds.height)]
     assert seen == [
         ('button', EventType.POINTER_ENTER, True),
         ('motion', EventType.POINTER_MOVE, False),
@@ -277,13 +272,13 @@ def test_sdl_default_scale(monkeypatch: pytest.MonkeyPatch, zoom: str | None) ->
 
     app = SdlApplication()
     try:
-        override = app.create_window('Explicit scale', (50, 30), Label(''), scale=1.0)
+        override = app.create_window('Explicit scale', Label(''), (50, 30), scale=1.0)
         assert override.surface.get_width() == 50
         if zoom not in (None, '1.5'):
             with pytest.raises(ValueError, match='SUI_ZOOM'):
-                app.create_window('Default scale', (50, 30), Label(''))
+                app.create_window('Default scale', Label(''), (50, 30))
         else:
-            window = app.create_window('Default scale', (50, 30), Label(''))
+            window = app.create_window('Default scale', Label(''), (50, 30))
             expected = (50, 30) if zoom is None else (75, 45)
             assert window.size == expected
             assert window.surface.get_width() == expected[0]
@@ -295,7 +290,7 @@ def test_sdl_window_geometry_uses_physical_pixels(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     app = SdlApplication()
     try:
-        window = app.create_window('Geometry test', (60, 40), Label(''), scale=1.5)
+        window = app.create_window('Geometry test', Label(''), (60, 40), scale=1.5)
         assert window.size == (90, 60)
 
         window.move((120, 80))
@@ -337,7 +332,7 @@ def test_sdl_frame_includes_window_borders(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(backend_sdl3, 'lib', DecoratedLib(backend_sdl3.lib))
     app = SdlApplication()
     try:
-        window = app.create_window('Frame test', (50, 30), Label(''))
+        window = app.create_window('Frame test', Label(''), (50, 30))
         window.move((100, 200))
         assert window.frame == Rect(95, 180, 60, 55)
 
@@ -364,8 +359,8 @@ def test_sdl_owner_window_closes_owned_windows(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(backend_sdl3, 'lib', ParentCapableLib(backend_sdl3.lib))
     app = SdlApplication()
     try:
-        owner = app.create_window('Owner', (100, 60), Label(''))
-        child = app.create_window('Child', (50, 30), Label(''), owner=owner)
+        owner = app.create_window('Owner', Label(''), (100, 60))
+        child = app.create_window('Child', Label(''), (50, 30), owner=owner)
 
         owner.close()
 
@@ -457,7 +452,7 @@ def test_sdl_run_executes_due_callback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: 40.0)
     app = SdlApplication()
-    window = app.create_window('Scheduler test', (50, 30), Label(''))
+    window = app.create_window('Scheduler test', Label(''), (50, 30))
     app.call_later(0, window.close)
 
     app.run()
@@ -469,7 +464,7 @@ def test_sdl_create_window_shows_by_default(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     app = SdlApplication()
     try:
-        window = app.create_window('Shown', (50, 30), Label(''))
+        window = app.create_window('Shown', Label(''), (50, 30))
 
         assert window.shown
         assert not window.render()
@@ -481,7 +476,7 @@ def test_sdl_create_window_can_defer_showing(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     app = SdlApplication()
     try:
-        window = app.create_window('Hidden', (50, 30), Label(''), show=False)
+        window = app.create_window('Hidden', Label(''), (50, 30), show=False)
         assert not window.shown
         assert window.render()
 
@@ -510,7 +505,7 @@ def test_sdl_window_close_request_can_be_cancelled(monkeypatch: pytest.MonkeyPat
     app = SdlApplication()
     try:
         root = CloseHandler()
-        window = app.create_window('Close test', (50, 30), root)
+        window = app.create_window('Close test', root, (50, 30))
         event = ffi.new('SDL_Event *')
         event.window.type = lib.SDL_EVENT_WINDOW_CLOSE_REQUESTED
         event.window.windowID = window.window_id
@@ -538,8 +533,8 @@ def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.Mon
             button.text = 'A much wider button'
 
         button = Button('Go', action=activate)
-        root = HStack(Cell(button, horizontal=Align.START))
-        window = app.create_window('Layout test', (400, 100), root)
+        root = HStack(Cell(button, align=Align.START))
+        window = app.create_window('Layout test', root, (400, 100))
         old_width = button.bounds.width
 
         # The second click is outside the old bounds, but inside the new bounds.
@@ -568,7 +563,7 @@ def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.Mon
 def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatch) -> None:
     class RecordingLabel(Label):
         def __init__(self, text: str) -> None:
-            super().__init__(text, width=40, height=20)
+            super().__init__(text, size=(40, 20))
             self.paints: list[Rect] = []
 
         def handle_event(self, event: Event) -> bool:
@@ -582,8 +577,8 @@ def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatc
     app = SdlApplication()
     try:
         left, right = RecordingLabel('old'), RecordingLabel('right')
-        root = HStack(left, right, gap=10, padding=5)
-        window = app.create_window('Damage test', (150, 60), root, show=False)
+        root = HStack(left, right, gap=10, style={'padding': 5})
+        window = app.create_window('Damage test', root, (150, 60), show=False)
         app.poll_events()
         assert window.render()
         left.paints.clear()
@@ -619,7 +614,7 @@ def test_sdl_combines_damage_at_paint_after_clipping(monkeypatch: pytest.MonkeyP
     app = SdlApplication()
     try:
         root = RecordingLabel('')
-        window = app.create_window('Damage test', (50, 30), root, scale=1.5, show=False)
+        window = app.create_window('Damage test', root, (50, 30), scale=1.5, show=False)
         assert window.render()
         paints.clear()
 
@@ -655,7 +650,7 @@ def test_sdl_damage_overlay_does_not_modify_cairo_surface(
     app = SdlApplication()
     try:
         root = Label('')
-        window = app.create_window('Overlay test', (50, 30), root, scale=1.5, show=False)
+        window = app.create_window('Overlay test', root, (50, 30), scale=1.5, show=False)
         assert window.render()
         pixels = bytes(window.surface.get_data())
 

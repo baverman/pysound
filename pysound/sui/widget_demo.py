@@ -3,17 +3,17 @@ from __future__ import annotations
 import math
 
 from .backend_sdl3 import SdlApplication
-from .layout import Align, Dynamic
-from .widgets import Button, Label
+from .layout import Align
+from .widgets import Button, Label, Panel
 from .widgets.frame import Frame
-from .widgets.grid import Cell, Grid, HStack, VStack
+from .widgets.grid import Cell, HStack, VStack
 from .widgets.knob import Knob
 from .widgets.segmented import SegmentedSelector
 from .widgets.slider import Slider
 from .widgets.waveform import Waveform
 
 
-def make_widget_panel() -> Grid:
+def make_widget_panel() -> Panel:
     def status_text() -> str:
         return (
             f'Level: {level.value:.2f}   Offset: {offset.value:+.2f}   Cycles: {cycles.value:.0f}'
@@ -47,7 +47,7 @@ def make_widget_panel() -> Grid:
         ('Sine', 'Triangle', 'Square'), orientation='vertical', action=refresh
     )
     waveform = Waveform(preview_samples(), size=(400, 100))
-    status = Label(status_text(), width=400)
+    status = Label(status_text(), size=400)
 
     def reset(_: Button) -> None:
         level.value, offset.value, cycles.value, shape.selected = 0.6, 0, 3, 0
@@ -65,22 +65,17 @@ def make_widget_panel() -> Grid:
             controls,
             waveform,
             status,
-            Cell(Button('Reset', action=reset), horizontal=Align.START),
+            Cell(Button('Reset', action=reset), align=Align.START),
             gap=12,
         ),
         label='SUI widgets',
     )
-    return Grid(
-        Cell(content, horizontal=Align.CENTER, vertical=Align.CENTER),
-        columns=[Dynamic()],
-        rows=[Dynamic()],
-        padding=16,
-    )
+    return Panel(content, style={'padding': 8})
 
 
 def main() -> None:
     application = SdlApplication()
-    application.create_window('SUI widget demo', (530, 460), make_widget_panel())
+    application.create_window('SUI widget demo', make_widget_panel())
     application.run()
 
 

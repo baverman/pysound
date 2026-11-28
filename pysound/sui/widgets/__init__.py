@@ -9,24 +9,44 @@ from typing import Any, ClassVar
 import cairo
 
 from ..events import Event, EventMask, EventType, KeyEvent, PointerEvent, WindowEvent
-from ..styles import ButtonStyle, LabelStyle
+from ..layout import Align, AlignDef, align, resolve_align
+from ..styles import BoxStyle, ButtonStyle, LabelStyle, TextStyle
 from ..theme import StyleOverrides, Theme
-from ..types import Padding, Rect, Size
+from ..types import Rect, Size
+
+type SizeDef = float | tuple[float | None, float | None] | None
+
+
+def resolve_size(value: SizeDef, fallback: Size, *, preferred_axis: int = 0) -> Size:
+    if value is None:
+        return fallback
+    if isinstance(value, tuple):
+        return (
+            fallback[0] if value[0] is None else value[0],
+            fallback[1] if value[1] is None else value[1],
+        )
+    result = list(fallback)
+    result[preferred_axis] = value
+    return result[0], result[1]
 
 
 class Widget:
-    style_name: ClassVar[str]
+    style_name: ClassVar[str] = 'body'
+    preferred_axis = 0
     _sui_widget = True
     parent: Widget
     theme: Theme
-    event_mask = EventMask.NONE  # Set on the widget class before building the tree.
+    style: BoxStyle
+    event_mask = EventMask.NONE
 
     def __init__(
         self,
         *,
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
         self.bounds = Rect(0.0, 0.0, 0.0, 0.0)
+        self._minsize = minsize
         self._visible = True
         self._enabled = True
         self._hovered = False
@@ -81,7 +101,6 @@ class Widget:
             self.invalidate_paint()
 
     def invalidate_paint(self, rect: Rect | None = None) -> None:
-        """Request repaint of a local rectangle, or of the entire widget."""
         if rect is None:
             rect = Rect(0, 0, self.bounds.width, self.bounds.height)
         self.parent.invalidate_paint(rect.translated(self.bounds.x, self.bounds.y))
@@ -99,24 +118,45 @@ class Widget:
             self.parent.invalidate_layout()
 
     def set_theme(self, theme: Theme) -> None:
-        """Apply a theme to this widget and all its descendants."""
         self.theme = theme
         self._resolve_style()
         for child in self.iter_children():
             child.set_theme(theme)
 
     def _resolve_style(self) -> None:
-        pass
+        self.style = self.theme.resolve(
+            self.style_name, BoxStyle, patches={self.style_name: self._style_overrides}
+        )
 
-    @property
-    def size(self) -> Size:
+    def content_size(self) -> Size:
         raise NotImplementedError
+
+    @cached_property
+    def size(self) -> Size:
+        width, height = self.content_size()
+        padding = self.style.padding
+        width += padding.left + padding.right
+        height += padding.top + padding.bottom
+        minimum = resolve_size(self._minsize, (0.0, 0.0), preferred_axis=self.preferred_axis)
+        return math.ceil(max(width, minimum[0])), math.ceil(max(height, minimum[1]))
+
+    def content_bounds(self) -> Rect:
+        padding = self.style.padding
+        return Rect(
+            padding.left,
+            padding.top,
+            max(0.0, self.bounds.width - padding.left - padding.right),
+            max(0.0, self.bounds.height - padding.top - padding.bottom),
+        )
 
     def layout(self, bounds: Rect) -> None:
         self.bounds = bounds
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        """Draw children in order. The caller checks this widget's visibility."""
+        draw_box(context, self.style, Rect(0, 0, self.bounds.width, self.bounds.height))
+        self._draw_children(context, damage)
+
+    def _draw_children(self, context: cairo.Context[Any], damage: Rect) -> None:
         for child in self.iter_children():
             if not child.visible:
                 continue
@@ -147,7 +187,6 @@ class Widget:
         )
 
     def hit_test(self, x: float, y: float, *, mask: EventMask = EventMask.NONE) -> Widget | None:
-        """Find the topmost target at a point in this widget's coordinates."""
         if not self._contains_point(x, y):
             return None
         target = self if not mask or self.event_mask & mask else None
@@ -169,6 +208,16 @@ class RootWidget(Widget):
         self.layout_dirty = False
         self.pending_damage: list[Rect] = []
 
+    @property
+    def size(self) -> Size:
+        return 0.0, 0.0
+
+    def content_size(self) -> Size:
+        return 0.0, 0.0
+
+    def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
+        pass
+
     def invalidate_layout(self) -> None:
         self.layout_dirty = True
 
@@ -177,46 +226,29 @@ class RootWidget(Widget):
             self.pending_damage.append(rect)
 
 
-class ContentWidget(Widget):
-    """A widget that contains one child."""
-
+class Panel(Widget):
     def __init__(
         self,
         content: Widget,
         *,
+        align: AlignDef = (Align.CENTER, Align.CENTER),
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
-        super().__init__(style=style)
+        super().__init__(style=style, minsize=minsize)
         self._content = content
+        self.align = resolve_align(align)
         self._adopt(content)
 
     def iter_children(self) -> Iterator[Widget]:
         yield self._content
 
-    @property
-    def _content_insets(self) -> Padding:
-        return Padding()
-
-    @cached_property
-    def size(self) -> Size:
-        width, height = self._content.size
-        insets = self._content_insets
-        return (
-            math.ceil(width + insets.left + insets.right),
-            math.ceil(height + insets.top + insets.bottom),
-        )
+    def content_size(self) -> Size:
+        return self._content.size
 
     def layout(self, bounds: Rect) -> None:
         super().layout(bounds)
-        insets = self._content_insets
-        self._content.layout(
-            Rect(
-                insets.left,
-                insets.top,
-                max(0, bounds.width - insets.left - insets.right),
-                max(0, bounds.height - insets.top - insets.bottom),
-            )
-        )
+        self._content.layout(align(self.content_bounds(), self._content.size, self.align))
 
 
 class Label(Widget):
@@ -227,18 +259,15 @@ class Label(Widget):
         self,
         text: str,
         *,
-        width: int | None = None,
-        height: int | None = None,
-        align: str = 'start',
+        size: SizeDef = None,
+        align: AlignDef = (Align.START, Align.CENTER),
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
-        super().__init__(style=style)
-        if (width is not None and width < 0) or (height is not None and height < 0):
-            raise ValueError('label dimensions must not be negative')
-        self._width = width
-        self._height = height
+        super().__init__(style=style, minsize=minsize)
+        self._size = size
         self._text = text
-        self.align = align
+        self.align = resolve_align(align)
 
     def _resolve_style(self) -> None:
         self.style = self.theme.resolve(
@@ -256,27 +285,12 @@ class Label(Widget):
                 self._text = value
             self.invalidate_paint()
 
-    @cached_property
-    def size(self) -> Size:
-        width = self._width
-        height = self._height
-        if width is None:
-            width = math.ceil(self.style.content.font.text_width(self._text))
-        if height is None:
-            height = math.ceil(self.style.content.font.line_height())
-        return width, height
+    def content_size(self) -> Size:
+        return resolve_size(self._size, self.style.content.font.text_size(self._text))
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        font = self.style.content.font
-        font.apply(context)
-        context.set_source_rgba(*self.style.content.color)
-        x = 0.0
-        if self.align == 'center':
-            x = (self.bounds.width - font.text_width(self._text)) / 2
-        elif self.align == 'end':
-            x = self.bounds.width - font.text_width(self._text)
-        context.move_to(x, font.baseline(self.bounds.height))
-        context.show_text(self._text)
+        super().draw(context, damage)
+        _draw_text(context, self._text, self.style.content, self.content_bounds(), self.align)
 
 
 class Button(Widget):
@@ -292,10 +306,13 @@ class Button(Widget):
         text: str,
         *,
         action: Callable[[Button], None] | None = None,
+        align: AlignDef = (Align.CENTER, Align.CENTER),
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
-        super().__init__(style=style)
+        super().__init__(style=style, minsize=minsize)
         self._text = text
+        self.align = resolve_align(align)
         self.action = action
         self.pressed = False
         self._keyboard_pressed = False
@@ -319,13 +336,8 @@ class Button(Widget):
                 self._text = value
             self.invalidate_paint()
 
-    @cached_property
-    def size(self) -> Size:
-        width, height = self.style.content.font.text_size(self._text)
-        return (
-            math.ceil(width + self.style.padding.left + self.style.padding.right),
-            math.ceil(height + self.style.padding.top + self.style.padding.bottom),
-        )
+    def content_size(self) -> Size:
+        return self.style.content.font.text_size(self._text)
 
     def _set_pressed(self, value: bool) -> None:
         if self.pressed != value:
@@ -370,35 +382,8 @@ class Button(Widget):
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
         state = self._state_style()
-        border = state.border
-        border_width = border.width
-        inset = border_width / 2
-        _rounded_rectangle(
-            context,
-            inset,
-            inset,
-            self.bounds.width - border_width,
-            self.bounds.height - border_width,
-            border.radius,
-        )
-        context.set_source_rgba(*state.bg)
-        if border_width:
-            context.fill_preserve()
-            context.set_source_rgba(*border.color)
-            context.set_line_width(border_width)
-            context.stroke()
-        else:
-            context.fill()
-
-        font = state.content.font
-        font.apply(context)
-        context.set_source_rgba(*state.content.color)
-        text_width, _ = font.text_size(self._text)
-        context.move_to(
-            (self.bounds.width - text_width) / 2,
-            font.baseline(self.bounds.height),
-        )
-        context.show_text(self._text)
+        draw_box(context, state, Rect(0, 0, self.bounds.width, self.bounds.height))
+        _draw_text(context, self._text, state.content, self.content_bounds(), self.align)
 
     def _state_style(self) -> ButtonStyle:
         if not self.enabled:
@@ -410,6 +395,64 @@ class Button(Widget):
         return self.style
 
 
+def draw_box(
+    context: cairo.Context[Any],
+    style: BoxStyle,
+    bounds: Rect,
+    *,
+    border_top: float | None = None,
+    border_gap: tuple[float, float] | None = None,
+) -> None:
+    if bounds.width <= 0 or bounds.height <= 0:
+        return
+    border = style.border
+    stroke = max(0.0, border.width)
+    inset = stroke / 2
+    top = bounds.y + inset if border_top is None else border_top
+    bottom = bounds.y + bounds.height - inset
+    _rounded_rectangle(
+        context,
+        bounds.x + inset,
+        top,
+        max(0.0, bounds.width - stroke),
+        max(0.0, bottom - top),
+        border.radius,
+    )
+    context.set_source_rgba(*style.bg)
+    if stroke:
+        context.fill_preserve()
+        context.save()
+        if border_gap is not None:
+            path = context.copy_path()
+            context.new_path()
+            context.rectangle(bounds.x, bounds.y, bounds.width, bounds.height)
+            context.rectangle(border_gap[0], top - inset, border_gap[1] - border_gap[0], stroke)
+            context.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+            context.clip()
+            context.append_path(path)
+        context.set_source_rgba(*border.color)
+        context.set_line_width(stroke)
+        context.stroke()
+        context.restore()
+    else:
+        context.fill()
+
+
+def _draw_text(
+    context: cairo.Context[Any],
+    text: str,
+    style: TextStyle,
+    bounds: Rect,
+    alignment: tuple[Align, Align],
+) -> None:
+    font = style.font
+    text_bounds = align(bounds, font.text_size(text), alignment)
+    font.apply(context)
+    context.set_source_rgba(*style.color)
+    context.move_to(text_bounds.x, text_bounds.y + font.baseline(text_bounds.height))
+    context.show_text(text)
+
+
 def _rounded_rectangle(
     context: cairo.Context[Any],
     x: float,
@@ -418,7 +461,7 @@ def _rounded_rectangle(
     height: float,
     radius: float,
 ) -> None:
-    radius = min(radius, width / 2, height / 2)
+    radius = max(0.0, min(radius, width / 2, height / 2))
     context.new_sub_path()
     context.arc(x + width - radius, y + radius, radius, -math.pi / 2, 0)
     context.arc(x + width - radius, y + height - radius, radius, 0, math.pi / 2)
@@ -427,4 +470,13 @@ def _rounded_rectangle(
     context.close_path()
 
 
-__all__ = ['Button', 'ContentWidget', 'Label', 'Widget']
+__all__ = [
+    'Button',
+    'Label',
+    'Panel',
+    'RootWidget',
+    'SizeDef',
+    'Widget',
+    'draw_box',
+    'resolve_size',
+]

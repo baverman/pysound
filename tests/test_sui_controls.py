@@ -3,7 +3,17 @@ from __future__ import annotations
 import cairo
 import pytest
 
-from pysound.sui import Frame, Knob, Label, Rect, SdlApplication, SegmentedSelector, Slider
+from pysound.sui import (
+    Align,
+    Frame,
+    Knob,
+    Label,
+    Panel,
+    Rect,
+    SdlApplication,
+    SegmentedSelector,
+    Slider,
+)
 from pysound.sui.events import EventDispatcher, EventType, PointerEvent
 from pysound.sui.styles import LIGHT
 from pysound.sui.theme import Theme, hex_color
@@ -14,7 +24,7 @@ LIGHT_THEME = Theme(LIGHT)
 
 
 def test_frame_wraps_content_and_resolves_its_own_style() -> None:
-    child = Label('Content', height=20)
+    child = Label('Content', size=(None, 20))
     frame = Frame(child, style={'padding': 5, 'bg': {'ref': 'color_accent'}})
     RootWidget()._adopt(frame)
     frame.set_theme(LIGHT_THEME)
@@ -25,7 +35,7 @@ def test_frame_wraps_content_and_resolves_its_own_style() -> None:
     assert before[0] == child.size[0] + 10
     frame.layout(Rect(0, 0, 120, 60))
     assert child.bounds.x == 5
-    assert child.bounds.width == 110
+    assert child.bounds.width == child.size[0]
     assert frame.hit_test(6, child.bounds.y + 1) is child
     assert frame.hit_test(2, 2) is frame
 
@@ -45,6 +55,21 @@ def test_frame_label_does_not_change_geometry() -> None:
     assert children[0].bounds == children[1].bounds
 
 
+def test_panel_centers_content_in_assigned_bounds() -> None:
+    child = Label('Content', size=(40, 20))
+    panel = Panel(
+        child,
+        align=(Align.CENTER, Align.CENTER),
+        style={'padding': 5},
+    )
+    RootWidget()._adopt(panel)
+    panel.set_theme(LIGHT_THEME)
+
+    panel.layout(Rect(0, 0, 120, 60))
+
+    assert child.bounds == Rect(40, 20, 40, 20)
+
+
 def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
     class RecordingLabel(Label):
         def draw(self, context: cairo.Context[cairo.ImageSurface], damage: Rect) -> None:
@@ -57,7 +82,7 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
     try:
         child = RecordingLabel('Content')
         frame = Frame(child)
-        window = app.create_window('Visibility test', (120, 60), frame, scale=1, show=False)
+        window = app.create_window('Visibility test', frame, (120, 60), scale=1, show=False)
         assert window.render()
         assert drawn == [child]
 
@@ -120,6 +145,9 @@ def test_selector_reports_user_changes_only() -> None:
     )
     RootWidget()._adopt(selector)
     selector.set_theme(LIGHT_THEME)
+    assert selector.style.padding.top > 0
+    assert selector.column_gap == selector.row_gap == selector.style.gap
+    assert selector.style.border.radius > 0
     selector.layout(Rect(0, 0, *selector.size))
     first = next(selector.iter_children())
     selector.selected = 1
@@ -164,7 +192,7 @@ def test_widget_demo_renders(monkeypatch: pytest.MonkeyPatch) -> None:
     app = SdlApplication()
     try:
         root = make_widget_panel()
-        window = app.create_window('Widget demo', (530, 460), root, scale=1.0, show=False)
+        window = app.create_window('Widget demo', root, (530, 460), scale=1.0, show=False)
         assert root.size[0] <= window.size[0]
         assert root.size[1] <= window.size[1]
         assert window.render()

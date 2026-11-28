@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from functools import cached_property
 from typing import Any, Literal
 
 import cairo
@@ -11,7 +10,7 @@ from ..events import Event, EventMask, EventType, PointerEvent, WindowEvent
 from ..styles import SliderStyle
 from ..theme import StyleOverrides
 from ..types import Rect, Size
-from . import Widget
+from . import SizeDef, Widget, draw_box, resolve_size
 
 
 class Slider(Widget):
@@ -30,11 +29,12 @@ class Slider(Widget):
         value: float = 0.0,
         step: float | None = None,
         orientation: Literal['horizontal', 'vertical'] = 'horizontal',
-        size: int | Size | None = None,
+        size: SizeDef = None,
         action: Callable[[Slider], None] | None = None,
         style: StyleOverrides | None = None,
+        minsize: SizeDef = None,
     ) -> None:
-        super().__init__(style=style)
+        super().__init__(style=style, minsize=minsize)
         if not (math.isfinite(minimum) and math.isfinite(maximum) and minimum < maximum):
             raise ValueError('slider requires a finite, increasing range')
         if step is not None and (not math.isfinite(step) or step <= 0):
@@ -43,6 +43,7 @@ class Slider(Widget):
             raise ValueError('invalid slider orientation')
         self.minimum, self.maximum, self.step = minimum, maximum, step
         self.orientation = orientation
+        self.preferred_axis = 1 if orientation == 'vertical' else 0
         self._size = size
         self.action = action
         self._dragging = False
@@ -56,15 +57,15 @@ class Slider(Widget):
         self.pressed_style = self.theme.resolve(f'{name}:pressed', SliderStyle, patches=patches)
         self.disabled_style = self.theme.resolve(f'{name}:disabled', SliderStyle, patches=patches)
 
-    @cached_property
-    def size(self) -> Size:
-        if isinstance(self._size, tuple):
-            return self._size
-        if self.orientation == 'vertical':
-            width, height = self.style.vertical_size
-            return width, height if self._size is None else self._size
-        width, height = self.style.horizontal_size
-        return width if self._size is None else self._size, height
+    def content_size(self) -> Size:
+        fallback = (
+            self.style.vertical_size
+            if self.orientation == 'vertical'
+            else self.style.horizontal_size
+        )
+        return resolve_size(
+            self._size, fallback, preferred_axis=1 if self.orientation == 'vertical' else 0
+        )
 
     @property
     def value(self) -> float:
@@ -84,15 +85,23 @@ class Slider(Widget):
             value = self.minimum + round((value - self.minimum) / self.step) * self.step
         return max(self.minimum, min(self.maximum, value))
 
-    def _track(self, style: SliderStyle) -> tuple[float, float, float]:
+    def _geometry(self, style: SliderStyle) -> tuple[float, float, float, float, float]:
+        bounds = self.content_bounds()
         vertical = self.orientation == 'vertical'
-        length = self.bounds.height if vertical else self.bounds.width
-        breadth = self.bounds.width if vertical else self.bounds.height
-        radius = min(style.thumb_radius, length / 2, breadth / 2)
-        return radius, length - radius, breadth / 2
+        breadth = bounds.width if vertical else bounds.height
+        radius = min(style.thumb_radius, breadth / 2)
+        cap = min(style.track_width, radius * 2) / 2
+        first = bounds.y if vertical else bounds.x
+        last = bounds.y + bounds.height if vertical else bounds.x + bounds.width
+        track_start = first + cap
+        track_end = last - cap
+        thumb_start = first + radius
+        thumb_end = last - radius
+        center = (bounds.x if vertical else bounds.y) + breadth / 2
+        return track_start, track_end, thumb_start, thumb_end, center
 
     def _update_from_pointer(self, event: PointerEvent) -> None:
-        start, end, _ = self._track(self.pressed_style)
+        _, _, start, end, _ = self._geometry(self.pressed_style)
         if end <= start:
             return
         fraction = (event.y - start if self.orientation == 'vertical' else event.x - start) / (
@@ -139,15 +148,22 @@ class Slider(Widget):
             state = self.pressed_style
         elif self.hovered:
             state = self.hovered_style
-        start, end, center = self._track(state)
+        draw_box(context, state, Rect(0, 0, self.bounds.width, self.bounds.height))
+        track_start, track_end, thumb_start, thumb_end, center = self._geometry(state)
         fraction = (self.value - self.minimum) / (self.maximum - self.minimum)
         vertical = self.orientation == 'vertical'
-        position = end - fraction * (end - start) if vertical else start + fraction * (end - start)
-        first = (center, end) if vertical else (start, center)
-        last = (center, start) if vertical else (end, center)
+        position = (
+            thumb_end - fraction * (thumb_end - thumb_start)
+            if vertical
+            else thumb_start + fraction * (thumb_end - thumb_start)
+        )
+        first = (center, track_end) if vertical else (track_start, center)
+        last = (center, track_start) if vertical else (track_end, center)
         thumb = (center, position) if vertical else (position, center)
+        bounds = self.content_bounds()
+        radius = max(0.0, min(state.thumb_radius, bounds.width / 2, bounds.height / 2))
         context.set_line_cap(cairo.LINE_CAP_ROUND)
-        context.set_line_width(min(state.track_width, start * 2))
+        context.set_line_width(min(state.track_width, radius * 2))
         context.set_source_rgba(*state.track)
         context.move_to(*first)
         context.line_to(*last)
@@ -157,5 +173,5 @@ class Slider(Widget):
         context.line_to(*thumb)
         context.stroke()
         context.set_source_rgba(*state.indicator)
-        context.arc(*thumb, start, 0, math.tau)
+        context.arc(*thumb, radius, 0, math.tau)
         context.fill()

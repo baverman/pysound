@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from .backend_sdl3 import SdlApplication
-from .layout import Align, Dynamic
-from .widgets import Button, Label
-from .widgets.grid import Cell, Grid, HStack, VStack
+from .layout import Align
+from .widgets import Button, Label, Panel
+from .widgets.grid import Cell, HStack, VStack
 
 
-def make_counter_panel() -> Grid:
+def make_counter_panel() -> Panel:
     label = Label(
-        'Total presses: 0', width=200, align='center', style={'content': {'font': {'size': 16}}}
+        'Total presses: 0',
+        style={'content': {'font': {'size': 16}}},
     )
     presses: dict[Button, int] = {}
 
@@ -21,21 +22,19 @@ def make_counter_panel() -> Grid:
         Button(f'{name}: 0', action=count_press): name for name in ('First', 'Second', 'Third')
     }
     content = VStack(
-        Cell(label, horizontal=Align.CENTER),
+        Cell(label, align=Align.CENTER),
         HStack(*buttons, gap=16),
         gap=16,
     )
-    return Grid(
-        Cell(content, horizontal=Align.CENTER, vertical=Align.CENTER),
-        columns=[Dynamic()],
-        rows=[Dynamic()],
-        padding=24,
+    return Panel(
+        content,
+        style={'padding': 24}
     )
 
 
 def main() -> None:
     application = SdlApplication()
-    application.create_window('PySound SUI', (520, 180), make_counter_panel())
+    application.create_window('PySound SUI', make_counter_panel(), (520, 180))
     application.run()
 
 

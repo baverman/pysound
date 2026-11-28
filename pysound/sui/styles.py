@@ -14,11 +14,6 @@ class TextStyle:
 
 
 @dataclass(frozen=True)
-class LabelStyle:
-    content: TextStyle
-
-
-@dataclass(frozen=True)
 class BorderStyle:
     radius: int
     width: int
@@ -26,10 +21,19 @@ class BorderStyle:
 
 
 @dataclass(frozen=True)
-class ButtonStyle:
-    padding: Padding
+class BoxStyle:
     bg: Color
     border: BorderStyle
+    padding: Padding
+
+
+@dataclass(frozen=True)
+class LabelStyle(BoxStyle):
+    content: TextStyle
+
+
+@dataclass(frozen=True)
+class ButtonStyle(BoxStyle):
     content: TextStyle
 
 
@@ -39,15 +43,12 @@ class WindowStyle:
 
 
 @dataclass(frozen=True)
-class FrameStyle:
-    padding: Padding
-    bg: Color
-    border: BorderStyle
+class FrameStyle(BoxStyle):
     content: TextStyle
 
 
 @dataclass(frozen=True)
-class SliderStyle:
+class SliderStyle(BoxStyle):
     horizontal_size: Size
     vertical_size: Size
     thumb_radius: float
@@ -58,7 +59,7 @@ class SliderStyle:
 
 
 @dataclass(frozen=True)
-class KnobStyle:
+class KnobStyle(BoxStyle):
     size: int
     track: Color
     fill: Color
@@ -69,14 +70,13 @@ class KnobStyle:
 
 
 @dataclass(frozen=True)
-class SegmentedSelectorStyle:
-    bg: Color
+class SegmentedSelectorStyle(BoxStyle):
+    gap: float
 
 
 @dataclass(frozen=True)
-class WaveformStyle:
+class WaveformStyle(BoxStyle):
     size: Size
-    bg: Color
     axis: Color
     trace: Color
 
@@ -96,6 +96,9 @@ LIGHT: dict[str, StyleOverrides] = {
         'color_secondary_light': '#b3b3b3',
     },
     'body': {
+        'bg': '#00000000',
+        'border': {'radius': 0, 'width': 0, 'color': '#00000000'},
+        'padding': 0,
         'content': {
             'color': {'ref': 'color_content'},
             'font': {'family': 'Roboto', 'size': 14, 'weight': 400},
@@ -133,6 +136,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'content': {'color': {'ref': 'color_muted'}},
     },
     'slider': {
+        'extends': ['body'],
         'horizontal_size': [160, 24],
         'vertical_size': [24, 120],
         'thumb_radius': 7.0,
@@ -171,7 +175,13 @@ LIGHT: dict[str, StyleOverrides] = {
         'fill': {'ref': 'color_muted'},
         'indicator': {'ref': 'color_muted'},
     },
-    'segmented': {'bg': {'ref': 'color_secondary'}},
+    'segmented': {
+        'extends': ['body'],
+        'padding': 3,
+        'gap': 3,
+        'bg': {'ref': 'color_secondary'},
+        'border': {'radius': 6, 'width': 0, 'color': {'ref': 'bg'}},
+    },
     'segment': {
         'extends': ['body'],
         'padding': [7, 12],
@@ -205,6 +215,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'content': {'color': {'ref': 'color_muted'}},
     },
     'waveform': {
+        'extends': ['body'],
         'size': [360, 90],
         'bg': {'ref': 'color_base'},
         'axis': {'ref': 'color_border'},

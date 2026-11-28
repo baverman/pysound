@@ -18,6 +18,7 @@ from .events import (
     TextInputEvent,
     WindowEvent,
 )
+from .layout import Align, align
 from .styles import LIGHT, WindowStyle
 from .theme import Theme
 from .types import Position, Rect, Size
@@ -46,8 +47,8 @@ class SdlWindow:
         self,
         application: SdlApplication,
         title: str,
-        size: Size,
         root: Widget,
+        size: Size | None = None,
         *,
         owner: SdlWindow | None = None,
         scale: float | None = None,
@@ -73,6 +74,8 @@ class SdlWindow:
         self._root_parent = RootWidget()
         self._root_parent._adopt(root)
         root.set_theme(self.theme)
+        if size is None:
+            size = root.size
         self._full_repaint = True
         self.debug_damage = os.getenv('SUI_DEBUG_DAMAGE') == '1'
         self.closed = False
@@ -112,7 +115,7 @@ class SdlWindow:
         self.layout()
 
     @property
-    def size(self) -> Size:
+    def size(self) -> tuple[int, int]:
         """Window size in physical pixels."""
         return self._width, self._height
 
@@ -161,7 +164,8 @@ class SdlWindow:
 
     def layout(self) -> None:
         self._root_parent.layout_dirty = False
-        self.root.layout(Rect(0.0, 0.0, self._width / self.scale, self._height / self.scale))
+        window_bounds = Rect(0.0, 0.0, self._width / self.scale, self._height / self.scale)
+        self.root.layout(align(window_bounds, self.root.size, (Align.STRETCH, Align.STRETCH)))
         self._full_repaint = True
 
     def _ensure_layout(self) -> None:
@@ -286,7 +290,7 @@ class SdlWindow:
             lib.SDL_DestroyWindow(self._window)
             self._window = None
 
-    def _pixel_size(self) -> Size:
+    def _pixel_size(self) -> tuple[int, int]:
         width, height = ffi.new('int *'), ffi.new('int *')
         if not lib.SDL_GetWindowSizeInPixels(self._window, width, height):
             raise SdlError(_sdl_error())
@@ -340,8 +344,8 @@ class SdlApplication:
     def create_window(
         self,
         title: str,
-        size: Size,
         root: Widget,
+        size: Size | None = None,
         *,
         owner: SdlWindow | None = None,
         scale: float | None = None,
@@ -349,12 +353,12 @@ class SdlApplication:
         resizable: bool = True,
         show: bool = True,
     ) -> SdlWindow:
-        """Create a window. Size is the logical content size. Scale is the user zoom factor."""
+        """Create a window, optionally using the root's preferred logical size."""
         window = SdlWindow(
             self,
             title,
-            size,
             root,
+            size,
             owner=owner,
             scale=scale,
             theme=theme,
