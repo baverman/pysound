@@ -1,4 +1,4 @@
-from .backend_sdl2 import SdlApplication, SdlError, SdlWindow
+from .backend_sdl3 import ScheduledCall, SdlApplication, SdlError, SdlWindow
 from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
 from .font import Font, FontStyle
 from .layout import Align, Auto, Dynamic, Fixed
@@ -14,7 +14,7 @@ from .styles import (
     WindowStyle,
 )
 from .theme import Color, Theme, hex_color
-from .types import Padding, Rect, Size
+from .types import Padding, Position, Rect, Size
 from .widgets import Button, ContentWidget, Label, Widget
 from .widgets.frame import Frame
 from .widgets.grid import Cell, Grid, HStack, VStack
@@ -50,7 +50,9 @@ __all__ = [
     'LabelStyle',
     'Padding',
     'PointerEvent',
+    'Position',
     'Rect',
+    'ScheduledCall',
     'SdlApplication',
     'SdlError',
     'SdlWindow',

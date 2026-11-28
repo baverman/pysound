@@ -99,8 +99,7 @@ class WindowEvent(Event):
 class EventDispatcher:
     """Route window events through a retained widget tree."""
 
-    def __init__(self, root: Any) -> None:
-        self.root = root
+    def __init__(self) -> None:
         self.hovered: Any | None = None
         self.focused: Any | None = None
         self.captured: Any | None = None
@@ -109,24 +108,24 @@ class EventDispatcher:
         self.pointer_x = 0.0
         self.pointer_y = 0.0
 
-    def dispatch(self, event: Event) -> bool:
+    def dispatch(self, root: Any, event: Event) -> bool:
         if isinstance(event, PointerEvent):
-            return self._dispatch_pointer(event)
+            return self._dispatch_pointer(root, event)
         if isinstance(event, KeyEvent):
-            return self._dispatch_key(event)
+            return self._dispatch_key(root, event)
         if isinstance(event, TextInputEvent):
-            return self._deliver(self.focused or self.root, event)
-        return self._dispatch_window(cast(WindowEvent, event))
+            return self._deliver(self.focused or root, event)
+        return self._dispatch_window(root, cast(WindowEvent, event))
 
     def pointer_leave(self) -> None:
         self._set_hovered(None, self.pointer_x, self.pointer_y)
 
-    def _dispatch_pointer(self, event: PointerEvent) -> bool:
+    def _dispatch_pointer(self, root: Any, event: PointerEvent) -> bool:
         self.pointer_x = event.root_x
         self.pointer_y = event.root_y
 
         if event.type is EventType.POINTER_MOVE:
-            return self._dispatch_move(event)
+            return self._dispatch_move(root, event)
 
         if event.type is EventType.POINTER_DOWN:
             self.pressed_buttons.add(event.button)
@@ -134,32 +133,34 @@ class EventDispatcher:
             self.pressed_buttons.discard(event.button)
 
         x, y = event.root_x, event.root_y
-        target = self.captured or self._hit_test(x, y)
+        target = self.captured or self._hit_test(root, x, y)
         hover_changed = False
         if self.captured is None and event.type is EventType.POINTER_DOWN:
-            hover_changed = self._set_hovered(self._hit_test(x, y, EventMask.HOVER), x, y)
+            hover_changed = self._set_hovered(self._hit_test(root, x, y, EventMask.HOVER), x, y)
 
         handled = self._deliver(target, event) if target is not None else False
 
         if event.type is EventType.POINTER_UP and self.captured is None:
-            hover = self._hit_test(x, y, EventMask.HOVER)
+            hover = self._hit_test(root, x, y, EventMask.HOVER)
             hover_changed = self._set_hovered(hover, x, y) or hover_changed
 
         return handled or hover_changed
 
-    def _hit_test(self, x: float, y: float, mask: EventMask = EventMask.NONE) -> Any | None:
-        if mask and not self.root._subtree_event_mask & mask:
+    def _hit_test(
+        self, root: Any, x: float, y: float, mask: EventMask = EventMask.NONE
+    ) -> Any | None:
+        if mask and not root._subtree_event_mask & mask:
             return None
-        return self.root.hit_test(x, y, mask=mask)
+        return root.hit_test(x, y, mask=mask)
 
-    def _dispatch_move(self, event: PointerEvent) -> bool:
+    def _dispatch_move(self, root: Any, event: PointerEvent) -> bool:
         x, y = event.root_x, event.root_y
         hover_changed = False
         target = self.captured
         if target is None:
-            hover = self._hit_test(x, y, EventMask.HOVER)
+            hover = self._hit_test(root, x, y, EventMask.HOVER)
             hover_changed = self._set_hovered(hover, x, y)
-            target = self._hit_test(x, y, EventMask.POINTER_MOVE)
+            target = self._hit_test(root, x, y, EventMask.POINTER_MOVE)
 
         handled = (
             self._deliver(target, event, mask=EventMask.POINTER_MOVE)
@@ -168,14 +169,14 @@ class EventDispatcher:
         )
         return handled or hover_changed
 
-    def _dispatch_key(self, event: KeyEvent) -> bool:
+    def _dispatch_key(self, root: Any, event: KeyEvent) -> bool:
         if event.type is EventType.KEY_DOWN:
             self.pressed_keys.add(event.key)
         else:
             self.pressed_keys.discard(event.key)
-        return self._deliver(self.focused or self.root, event)
+        return self._deliver(self.focused or root, event)
 
-    def _dispatch_window(self, event: WindowEvent) -> bool:
+    def _dispatch_window(self, root: Any, event: WindowEvent) -> bool:
         if event.type is EventType.FOCUS_LOST:
             handled = self._deliver(self.focused, event) if self.focused is not None else False
             self.pointer_leave()
@@ -184,7 +185,9 @@ class EventDispatcher:
             self.pressed_buttons.clear()
             self.pressed_keys.clear()
             return handled
-        return self._deliver(self.focused or self.root, event)
+        if event.type is EventType.WINDOW_CLOSE:
+            return self._deliver(root, event)
+        return self._deliver(self.focused or root, event)
 
     def _set_hovered(self, target: Any | None, root_x: float, root_y: float) -> bool:
         if target is self.hovered:

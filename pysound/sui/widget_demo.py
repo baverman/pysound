@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from .backend_sdl2 import SdlApplication
+from .backend_sdl3 import SdlApplication
 from .layout import Align, Dynamic
 from .widgets import Button, Label
 from .widgets.frame import Frame
@@ -80,8 +80,7 @@ def make_widget_panel() -> Grid:
 
 def main() -> None:
     application = SdlApplication()
-    window = application.create_window('SUI widget demo', (530, 460))
-    window.set_root(make_widget_panel())
+    application.create_window('SUI widget demo', (530, 460), make_widget_panel())
     application.run()
 
 

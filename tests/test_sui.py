@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import ctypes
 from dataclasses import replace
 
 import cairo
 import pytest
-import sdl2
 
-from pysound.sui.backend_sdl2 import SdlApplication
+from pysound.sdl3 import ffi, lib
+from pysound.sui import backend_sdl3
+from pysound.sui.backend_sdl3 import SdlApplication
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
 from pysound.sui.layout import Align, Auto, CellPlacement, Dynamic, Fixed, GridLayout
 from pysound.sui.oklab import shift_lightness
@@ -161,25 +161,25 @@ def test_grid_lays_out_and_dispatches_button_action() -> None:
     parent._adopt(root)
     root.set_theme(LIGHT_THEME)
     root.layout(Rect(0, 0, 200, 100))
-    dispatcher = EventDispatcher(root)
+    dispatcher = EventDispatcher()
 
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 5, 5, 5, 5, 1))
+    dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
+    dispatcher.dispatch(root, PointerEvent(EventType.POINTER_DOWN, 5, 5, 5, 5, 1))
 
     assert dispatcher.focused is button
     assert dispatcher.captured is button
     assert button.pressed
 
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 5, 5, 5, 5, 1))
+    dispatcher.dispatch(root, PointerEvent(EventType.POINTER_UP, 5, 5, 5, 5, 1))
 
     assert activations == [button]
     assert dispatcher.captured is None
     assert button.hovered
     assert not button.pressed
 
-    dispatcher.dispatch(KeyEvent(EventType.KEY_DOWN, 32))
+    dispatcher.dispatch(root, KeyEvent(EventType.KEY_DOWN, 32))
     assert activations == [button]
-    dispatcher.dispatch(KeyEvent(EventType.KEY_UP, 32))
+    dispatcher.dispatch(root, KeyEvent(EventType.KEY_UP, 32))
 
     assert activations == [button, button]
 
@@ -188,10 +188,10 @@ def test_button_can_activate_without_an_action() -> None:
     button = Button('No action')
     RootWidget()._adopt(button)
     button.layout(Rect(0, 0, 40, 40))
-    dispatcher = EventDispatcher(button)
+    dispatcher = EventDispatcher()
 
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 5, 5, 5, 5, 1))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 5, 5, 5, 5, 1))
+    dispatcher.dispatch(button, PointerEvent(EventType.POINTER_DOWN, 5, 5, 5, 5, 1))
+    dispatcher.dispatch(button, PointerEvent(EventType.POINTER_UP, 5, 5, 5, 5, 1))
 
     assert dispatcher.captured is None
     assert not button.pressed
@@ -203,9 +203,9 @@ def test_pointer_move_skips_hit_testing_without_interest() -> None:
             pytest.fail('hit test ran without hover or motion interest')
 
     root = UninterestedGrid(Label('decorative'), columns=[Auto()], rows=[Auto()])
-    dispatcher = EventDispatcher(root)
+    dispatcher = EventDispatcher()
 
-    assert not dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
+    assert not dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
     assert (dispatcher.pointer_x, dispatcher.pointer_y) == (5, 5)
 
 
@@ -250,9 +250,9 @@ def test_hover_and_motion_have_separate_targets() -> None:
     parent._adopt(root)
     root.set_theme(LIGHT_THEME)
     root.layout(Rect(0, 0, 100, 30))
-    dispatcher = EventDispatcher(root)
+    dispatcher = EventDispatcher()
 
-    assert dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
+    assert dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 5, 5, 5, 5))
     assert dispatcher.hovered is button
     assert parent.pending_damage == [Rect(0, 0, 100, 30)]
     assert seen == [
@@ -277,15 +277,252 @@ def test_sdl_default_scale(monkeypatch: pytest.MonkeyPatch, zoom: str | None) ->
 
     app = SdlApplication()
     try:
-        override = app.create_window('Explicit scale', (50, 30), scale=1.0)
+        override = app.create_window('Explicit scale', (50, 30), Label(''), scale=1.0)
         assert override.surface.get_width() == 50
         if zoom not in (None, '1.5'):
             with pytest.raises(ValueError, match='SUI_ZOOM'):
-                app.create_window('Default scale', (50, 30))
+                app.create_window('Default scale', (50, 30), Label(''))
         else:
-            window = app.create_window('Default scale', (50, 30))
-            assert window.size == (50, 30)
-            assert window.surface.get_width() == (50 if zoom is None else 75)
+            window = app.create_window('Default scale', (50, 30), Label(''))
+            expected = (50, 30) if zoom is None else (75, 45)
+            assert window.size == expected
+            assert window.surface.get_width() == expected[0]
+    finally:
+        app.close()
+
+
+def test_sdl_window_geometry_uses_physical_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        window = app.create_window('Geometry test', (60, 40), Label(''), scale=1.5)
+        assert window.size == (90, 60)
+
+        window.move((120, 80))
+        assert window.position == (120, 80)
+
+        window.resize((100, 50))
+        assert window.size == (100, 50)
+        assert window.surface.get_width() == 100
+        assert window.surface.get_height() == 50
+        assert window.root.bounds == Rect(0, 0, 100 / 1.5, 50 / 1.5)
+
+        window.set_geometry((10, 20), (30, 40))
+        assert window.position == (10, 20)
+        assert window.size == (30, 40)
+    finally:
+        app.close()
+
+
+def test_sdl_frame_includes_window_borders(monkeypatch: pytest.MonkeyPatch) -> None:
+    class DecoratedLib:
+        def __init__(self, lib: object) -> None:
+            self._lib = lib
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._lib, name)
+
+        def SDL_GetWindowBordersSize(
+            self,
+            window: object,
+            top: object,
+            left: object,
+            bottom: object,
+            right: object,
+        ) -> bool:
+            top[0], left[0], bottom[0], right[0] = 20, 5, 5, 5
+            return True
+
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    monkeypatch.setattr(backend_sdl3, 'lib', DecoratedLib(backend_sdl3.lib))
+    app = SdlApplication()
+    try:
+        window = app.create_window('Frame test', (50, 30), Label(''))
+        window.move((100, 200))
+        assert window.frame == Rect(95, 180, 60, 55)
+
+        window.move_frame((300, 400))
+
+        assert window.position == (305, 420)
+        assert window.frame == Rect(300, 400, 60, 55)
+    finally:
+        app.close()
+
+
+def test_sdl_owner_window_closes_owned_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ParentCapableLib:
+        def __init__(self, lib: object) -> None:
+            self._lib = lib
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self._lib, name)
+
+        def SDL_SetWindowParent(self, window: object, parent: object) -> bool:
+            return True
+
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    monkeypatch.setattr(backend_sdl3, 'lib', ParentCapableLib(backend_sdl3.lib))
+    app = SdlApplication()
+    try:
+        owner = app.create_window('Owner', (100, 60), Label(''))
+        child = app.create_window('Child', (50, 30), Label(''), owner=owner)
+
+        owner.close()
+
+        assert owner.closed
+        assert child.closed
+        assert app._windows == {}
+    finally:
+        app.close()
+
+
+def test_sdl_scheduled_calls_are_ordered_and_cancellable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    now = 10.0
+    monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: now)
+    app = SdlApplication()
+    try:
+        called: list[str] = []
+        cancelled = app.call_later(0.5, lambda: called.append('cancelled'))
+        app.call_later(0.5, lambda: called.append('first'))
+        app.call_later(0.5, lambda: called.append('second'))
+        cancelled.cancel()
+
+        assert app._next_timeout_ms() == 500
+        now = 10.5
+        app._run_due_callbacks()
+
+        assert cancelled.cancelled
+        assert called == ['first', 'second']
+        assert app._next_timeout_ms() is None
+    finally:
+        app.close()
+
+
+def test_sdl_recurring_calls_use_fixed_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    now = 20.0
+    monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: now)
+    app = SdlApplication()
+    try:
+        called: list[float] = []
+
+        def callback() -> None:
+            nonlocal now
+            called.append(now)
+            now += 0.25
+
+        call = app.call_every(1.0, callback)
+        now = 21.0
+        app._run_due_callbacks()
+
+        assert called == [21.0]
+        assert app._next_timeout_ms() == 1000
+
+        now = 22.25
+        app._run_due_callbacks()
+        call.cancel()
+        assert called == [21.0, 22.25]
+        assert app._next_timeout_ms() is None
+    finally:
+        app.close()
+
+
+def test_sdl_callbacks_scheduled_by_callback_wait_for_next_iteration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: 30.0)
+    app = SdlApplication()
+    try:
+        called: list[str] = []
+
+        def first() -> None:
+            called.append('first')
+            app.call_later(0, lambda: called.append('second'))
+
+        app.call_later(0, first)
+        app._run_due_callbacks()
+        assert called == ['first']
+
+        app._run_due_callbacks()
+        assert called == ['first', 'second']
+    finally:
+        app.close()
+
+
+def test_sdl_run_executes_due_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: 40.0)
+    app = SdlApplication()
+    window = app.create_window('Scheduler test', (50, 30), Label(''))
+    app.call_later(0, window.close)
+
+    app.run()
+
+    assert window.closed
+
+
+def test_sdl_create_window_shows_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        window = app.create_window('Shown', (50, 30), Label(''))
+
+        assert window.shown
+        assert not window.render()
+    finally:
+        app.close()
+
+
+def test_sdl_create_window_can_defer_showing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        window = app.create_window('Hidden', (50, 30), Label(''), show=False)
+        assert not window.shown
+        assert window.render()
+
+        window.show()
+
+        assert window.shown
+    finally:
+        app.close()
+
+
+def test_sdl_window_close_request_can_be_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    class CloseHandler(Label):
+        def __init__(self) -> None:
+            super().__init__('Close handler')
+            self.prevent_close = True
+            self.close_requests = 0
+
+        def handle_event(self, event: Event) -> bool:
+            if event.type is EventType.WINDOW_CLOSE:
+                self.close_requests += 1
+                if self.prevent_close:
+                    event.prevent_default()
+            return False
+
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = SdlApplication()
+    try:
+        root = CloseHandler()
+        window = app.create_window('Close test', (50, 30), root)
+        event = ffi.new('SDL_Event *')
+        event.window.type = lib.SDL_EVENT_WINDOW_CLOSE_REQUESTED
+        event.window.windowID = window.window_id
+
+        app._dispatch(window, event)
+        assert root.close_requests == 1
+        assert not window.closed
+
+        root.prevent_close = False
+        app._dispatch(window, event)
+        assert root.close_requests == 2
+        assert window.closed
     finally:
         app.close()
 
@@ -302,19 +539,18 @@ def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.Mon
 
         button = Button('Go', action=activate)
         root = HStack(Cell(button, horizontal=Align.START))
-        window = app.create_window('Layout test', (400, 100))
-        window.set_root(root)
+        window = app.create_window('Layout test', (400, 100), root)
         old_width = button.bounds.width
 
         # The second click is outside the old bounds, but inside the new bounds.
         for x in (5, int(old_width) + 5):
-            for event_type in (sdl2.SDL_MOUSEBUTTONDOWN, sdl2.SDL_MOUSEBUTTONUP):
-                event = sdl2.SDL_Event()
+            for event_type in (lib.SDL_EVENT_MOUSE_BUTTON_DOWN, lib.SDL_EVENT_MOUSE_BUTTON_UP):
+                event = ffi.new('SDL_Event *')
                 event.button.type = event_type
                 event.button.windowID = window.window_id
-                event.button.button = sdl2.SDL_BUTTON_LEFT
+                event.button.button = lib.SDL_BUTTON_LEFT
                 event.button.x, event.button.y = x, 5
-                assert sdl2.SDL_PushEvent(ctypes.byref(event)) == 1
+                assert lib.SDL_PushEvent(event)
 
         assert window in app.poll_events()
         assert activations == [button, button]
@@ -347,18 +583,17 @@ def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatc
     try:
         left, right = RecordingLabel('old'), RecordingLabel('right')
         root = HStack(left, right, gap=10, padding=5)
-        window = app.create_window('Damage test', (150, 60))
-        window.set_root(root)
+        window = app.create_window('Damage test', (150, 60), root, show=False)
         app.poll_events()
         assert window.render()
         left.paints.clear()
         right.paints.clear()
 
-        event = sdl2.SDL_Event()
-        event.motion.type = sdl2.SDL_MOUSEMOTION
+        event = ffi.new('SDL_Event *')
+        event.motion.type = lib.SDL_EVENT_MOUSE_MOTION
         event.motion.windowID = window.window_id
         event.motion.x, event.motion.y = 55, 6
-        assert sdl2.SDL_PushEvent(ctypes.byref(event)) == 1
+        assert lib.SDL_PushEvent(event)
         assert window not in app.poll_events()
         assert not window.render()
 
@@ -384,8 +619,7 @@ def test_sdl_combines_damage_at_paint_after_clipping(monkeypatch: pytest.MonkeyP
     app = SdlApplication()
     try:
         root = RecordingLabel('')
-        window = app.create_window('Damage test', (50, 30), scale=1.5)
-        window.set_root(root)
+        window = app.create_window('Damage test', (50, 30), root, scale=1.5, show=False)
         assert window.render()
         paints.clear()
 
@@ -410,36 +644,23 @@ def test_sdl_combines_damage_at_paint_after_clipping(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-def test_sdl_damage_overlay_uses_device_pixels(
+def test_sdl_damage_overlay_does_not_modify_cairo_surface(
     monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
-    outlines: list[tuple[int, int, int, int]] = []
-    draw_rect = sdl2.SDL_RenderDrawRect
-
-    def record_outline(renderer: object, rect_ptr: object) -> int:
-        rect = ctypes.cast(rect_ptr, ctypes.POINTER(sdl2.SDL_Rect)).contents
-        outlines.append((rect.x, rect.y, rect.w, rect.h))
-        return int(draw_rect(renderer, rect_ptr))
-
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     if enabled:
         monkeypatch.setenv('SUI_DEBUG_DAMAGE', '1')
     else:
         monkeypatch.delenv('SUI_DEBUG_DAMAGE', raising=False)
-    monkeypatch.setattr(sdl2, 'SDL_RenderDrawRect', record_outline)
     app = SdlApplication()
     try:
         root = Label('')
-        window = app.create_window('Overlay test', (50, 30), scale=1.5)
-        window.set_root(root)
+        window = app.create_window('Overlay test', (50, 30), root, scale=1.5, show=False)
         assert window.render()
-        assert outlines == ([(0, 0, 75, 45)] if enabled else [])
-        outlines.clear()
         pixels = bytes(window.surface.get_data())
 
         root.invalidate_paint(Rect(-1, 1, 4, 2))
         assert window.render()
-        assert outlines == ([(0, 1, 5, 4)] if enabled else [])
         assert bytes(window.surface.get_data()) == pixels
     finally:
         app.close()

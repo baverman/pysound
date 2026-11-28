@@ -6,4 +6,5 @@ _cfilters.*
 *.txt
 *.state.json
 pysound/asound/_asound.c
+pysound/sdl3/_sdl3.c
 /sdf.py

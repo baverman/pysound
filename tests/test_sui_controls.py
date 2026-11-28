@@ -57,8 +57,7 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
     try:
         child = RecordingLabel('Content')
         frame = Frame(child)
-        window = app.create_window('Visibility test', (120, 60), scale=1)
-        window.set_root(frame)
+        window = app.create_window('Visibility test', (120, 60), frame, scale=1, show=False)
         assert window.render()
         assert drawn == [child]
 
@@ -86,12 +85,12 @@ def test_slider_drag_and_programmatic_update() -> None:
     assert slider.value == 4
     assert changes == []
     slider.layout(Rect(0, 0, *slider.size))
-    dispatcher = EventDispatcher(slider)
+    dispatcher = EventDispatcher()
 
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 8, 8, 8, 8, 1))
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_DOWN, 8, 8, 8, 8, 1))
     assert dispatcher.captured is slider
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 200, 8, 200, 8))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 200, 8, 200, 8, 1))
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_MOVE, 200, 8, 200, 8))
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_UP, 200, 8, 200, 8, 1))
 
     assert dispatcher.captured is None
     assert changes == [0, 10]
@@ -103,12 +102,12 @@ def test_knob_drag_and_wheel() -> None:
     RootWidget()._adopt(knob)
     knob.set_theme(LIGHT_THEME)
     knob.layout(Rect(0, 0, *knob.size))
-    dispatcher = EventDispatcher(knob)
+    dispatcher = EventDispatcher()
 
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, 36, 36, 36, 36, 1))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, 36, -12, 36, -12))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, 36, -12, 36, -12, 1))
-    dispatcher.dispatch(PointerEvent(EventType.WHEEL, 36, 36, 36, 36, wheel_y=-1))
+    dispatcher.dispatch(knob, PointerEvent(EventType.POINTER_DOWN, 36, 36, 36, 36, 1))
+    dispatcher.dispatch(knob, PointerEvent(EventType.POINTER_MOVE, 36, -12, 36, -12))
+    dispatcher.dispatch(knob, PointerEvent(EventType.POINTER_UP, 36, -12, 36, -12, 1))
+    dispatcher.dispatch(knob, PointerEvent(EventType.WHEEL, 36, 36, 36, 36, wheel_y=-1))
 
     assert dispatcher.captured is None
     assert changes == [6, 5]
@@ -125,10 +124,10 @@ def test_selector_reports_user_changes_only() -> None:
     first = next(selector.iter_children())
     selector.selected = 1
     assert changes == []
-    dispatcher = EventDispatcher(selector)
+    dispatcher = EventDispatcher()
     x, y = first.bounds.x + 1, first.bounds.y + 1
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_DOWN, x, y, x, y, 1))
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_UP, x, y, x, y, 1))
+    dispatcher.dispatch(selector, PointerEvent(EventType.POINTER_DOWN, x, y, x, y, 1))
+    dispatcher.dispatch(selector, PointerEvent(EventType.POINTER_UP, x, y, x, y, 1))
     assert changes == [0]
 
 
@@ -142,7 +141,7 @@ def test_unselected_segment_highlights_on_hover() -> None:
     _, unselected = selector.iter_children()
     x = int(unselected.bounds.x + 4)
     y = int(unselected.bounds.y + unselected.bounds.height / 2)
-    dispatcher = EventDispatcher(selector)
+    dispatcher = EventDispatcher()
 
     def background_pixel() -> bytes:
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
@@ -152,7 +151,7 @@ def test_unselected_segment_highlights_on_hover() -> None:
         return bytes(surface.get_data()[offset : offset + 4])
 
     normal = background_pixel()
-    dispatcher.dispatch(PointerEvent(EventType.POINTER_MOVE, x, y, x, y))
+    dispatcher.dispatch(selector, PointerEvent(EventType.POINTER_MOVE, x, y, x, y))
     assert background_pixel() != normal
     assert selector.selected == 0
 
@@ -165,8 +164,7 @@ def test_widget_demo_renders(monkeypatch: pytest.MonkeyPatch) -> None:
     app = SdlApplication()
     try:
         root = make_widget_panel()
-        window = app.create_window('Widget demo', (530, 460), scale=1.0)
-        window.set_root(root)
+        window = app.create_window('Widget demo', (530, 460), root, scale=1.0, show=False)
         assert root.size[0] <= window.size[0]
         assert root.size[1] <= window.size[1]
         assert window.render()
