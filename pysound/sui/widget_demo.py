@@ -40,9 +40,9 @@ def make_widget_panel() -> Panel:
 
     level = Slider(size=(160, 24), value=0.6, action=refresh)
     offset = Slider(
-        size=(24, 120), minimum=-0.4, maximum=0.4, orientation='vertical', action=refresh
+        size=(24, 120), from_=-0.4, to=0.4, orientation='vertical', action=refresh
     )
-    cycles = Knob(minimum=1, maximum=8, value=3, step=1, action=refresh)
+    cycles = Knob(from_=1, to=8, value=3, step=1, action=refresh)
     shape = SegmentedSelector(
         ('Sine', 'Triangle', 'Square'), orientation='vertical', action=refresh
     )

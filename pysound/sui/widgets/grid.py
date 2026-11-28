@@ -78,9 +78,7 @@ class Grid(Widget):
         self._cells.append(placed)
         if 'theme' in self.__dict__:
             cell.widget.set_theme(self.theme)
-        self.__dict__.pop('size', None)
-        if 'parent' in self.__dict__:
-            self.parent.invalidate_layout()
+        self.invalidate_layout()
 
     def _next_position(self, row_span: int, column_span: int) -> tuple[int, int]:
         if not self._cells:
@@ -202,20 +200,25 @@ def _arrange_tracks(
     fixed = sum(
         size for size, is_flexible in zip(natural, flexible, strict=True) if not is_flexible
     )
-    available = max(0.0, extent - gap * max(0, len(natural) - 1) - fixed)
     natural_flexible = sum(
         size for size, is_flexible in zip(natural, flexible, strict=True) if is_flexible
     )
+    extra = max(
+        0.0, extent - gap * max(0, len(natural) - 1) - fixed - natural_flexible
+    )
+    if extra == 0:
+        return natural.copy()
     result = natural.copy()
     for index, is_flexible in enumerate(flexible):
         if not is_flexible:
             continue
+        equal = extra / (2 * count)
         proportional = (
-            available / (2 * count)
+            equal
             if natural_flexible == 0
-            else natural[index] / natural_flexible * available / 2
+            else natural[index] / natural_flexible * extra / 2
         )
-        result[index] = max(natural[index], available / (2 * count) + proportional)
+        result[index] = natural[index] + equal + proportional
     return result
 
 

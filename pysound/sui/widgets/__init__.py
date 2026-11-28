@@ -103,11 +103,15 @@ class Widget:
     def invalidate_paint(self, rect: Rect | None = None) -> None:
         if rect is None:
             rect = Rect(0, 0, self.bounds.width, self.bounds.height)
-        self.parent.invalidate_paint(rect.translated(self.bounds.x, self.bounds.y))
+        parent = self.__dict__.get('parent')
+        if parent is not None:
+            parent.invalidate_paint(rect.translated(self.bounds.x, self.bounds.y))
 
     def invalidate_layout(self) -> None:
         self.__dict__.pop('size', None)
-        self.parent.invalidate_layout()
+        parent = self.__dict__.get('parent')
+        if parent is not None:
+            parent.invalidate_layout()
 
     @contextmanager
     def _track_size(self) -> Iterator[None]:
@@ -115,7 +119,7 @@ class Widget:
         yield
         self.__dict__.pop('size', None)
         if self.size != before:
-            self.parent.invalidate_layout()
+            self.invalidate_layout()
 
     def set_theme(self, theme: Theme) -> None:
         self.theme = theme

@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+
+import pytest
+
+from pysound.gui.app import App
+from pysound.gui.controls import Scale, VScale, field
+from pysound.sui.widgets.grid import Grid
+from pysound.sui.widgets.knob import Knob
+from pysound.sui.widgets.segmented import SegmentedSelector
+from pysound.sui.widgets.slider import Slider
+
+
+@dataclass
+class Inner:
+    level: float = field(0.5, range=(0, 1), widget=VScale)
+    mode: int = field(1, choices=('first', 'second', 'third'))
+
+
+@dataclass
+class Controls:
+    gain: float = field(0.5, range=(1, 0), widget=Scale)
+    inner: Inner = dataclass_field(default_factory=Inner)
+
+
+def _control(app: App[Controls], path: tuple[str, ...]) -> Grid:
+    return app._controls[path].widget  # type: ignore[return-value]
+
+
+def test_app_builds_nested_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    state = Controls()
+    app = App(Controls, title='test')
+    app.bind(state)
+    app.build()
+    try:
+        assert sorted(app.widgets) == ['gain', 'inner.level', 'inner.mode']
+        assert app.widget('gain') is app._controls[('gain',)].widget
+        assert isinstance(app.root, Grid)
+    finally:
+        assert app.application is not None
+        app.application.close()
+
+
+def test_app_maps_state_to_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    state = Controls()
+    state.gain = 0.25
+    app = App(Controls, title='test')
+    app.bind(state)
+    app.build()
+    try:
+        gain = list(_control(app, ('gain',)).iter_children())[-1]
+        assert isinstance(gain, Slider)
+        assert (gain.from_, gain.to) == (1.0, 0.0)
+        assert gain.value == 0.25
+
+        state.gain = 0.0
+        app._load_state()
+        assert gain.value == 0.0
+
+        level = list(_control(app, ('inner', 'level')).iter_children())[-1]
+        assert isinstance(level, Slider)
+        assert level.orientation == 'vertical'
+
+        mode = list(_control(app, ('inner', 'mode')).iter_children())[-1]
+        assert isinstance(mode, SegmentedSelector)
+        assert mode.selected == 1
+    finally:
+        assert app.application is not None
+        app.application.close()
+
+
+def test_app_writes_state_from_controls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    state = Controls()
+    app = App(Controls, title='test')
+    app.bind(state)
+    app.build()
+    try:
+        gain = list(_control(app, ('gain',)).iter_children())[-1]
+        assert isinstance(gain, Slider)
+        gain.value = 1.0
+        assert gain.action is not None
+        gain.action(gain)
+        assert state.gain == 1.0
+
+        mode = list(_control(app, ('inner', 'mode')).iter_children())[-1]
+        assert isinstance(mode, SegmentedSelector)
+        mode.selected = 2
+        assert mode.action is not None
+        mode.action(mode)
+        assert state.inner.mode == 2
+    finally:
+        assert app.application is not None
+        app.application.close()
+
+
+def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+
+    @dataclass
+    class Single:
+        amount: float = field(0.25, range=(0, 1))
+
+    app = App(Single, title='test')
+    app.bind(Single())
+    app.build()
+    try:
+        knob = list(_control(app, ('amount',)).iter_children())[-1]
+        assert isinstance(knob, Knob)
+        assert knob.value == 0.25
+    finally:
+        assert app.application is not None
+        app.application.close()

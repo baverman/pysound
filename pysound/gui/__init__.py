@@ -1,4 +1,5 @@
-from . import sdfrender as sdfrender
+from __future__ import annotations
+
 from .app import App, build, make
 from .controls import (
     Exp,
@@ -19,7 +20,6 @@ from .controls import (
     pow2,
     pow3,
 )
-from .scope import Scope
 from .widgets import Container, Control, Panel
 
 __all__ = [
@@ -36,7 +36,6 @@ __all__ = [
     'Power',
     'Radio',
     'Scale',
-    'Scope',
     'Transformer',
     'VScale',
     'build',

@@ -28,8 +28,8 @@ class Knob(Widget):
     def __init__(
         self,
         *,
-        minimum: float = 0.0,
-        maximum: float = 1.0,
+        from_: float = 0.0,
+        to: float = 1.0,
         value: float = 0.0,
         step: float | None = None,
         size: float | None = None,
@@ -38,11 +38,11 @@ class Knob(Widget):
         minsize: SizeDef = None,
     ) -> None:
         super().__init__(style=style, minsize=minsize)
-        if not (math.isfinite(minimum) and math.isfinite(maximum) and minimum < maximum):
-            raise ValueError('knob requires a finite, increasing range')
+        if not (math.isfinite(from_) and math.isfinite(to) and from_ != to):
+            raise ValueError('knob requires a finite, non-empty range')
         if step is not None and (not math.isfinite(step) or step <= 0):
             raise ValueError('step must be positive and finite')
-        self.minimum, self.maximum, self.step = minimum, maximum, step
+        self.from_, self.to, self.step = from_, to, step
         self._diameter = size
         self.action = action
         self._drag: tuple[float, float] | None = None
@@ -86,9 +86,10 @@ class Knob(Widget):
     def _clamp(self, value: float) -> float:
         if not math.isfinite(value):
             raise ValueError('value must be finite')
-        if self.minimum < value < self.maximum and self.step is not None:
-            value = self.minimum + round((value - self.minimum) / self.step) * self.step
-        return max(self.minimum, min(self.maximum, value))
+        low, high = sorted((self.from_, self.to))
+        if self.step is not None and low < value < high:
+            value = self.from_ + round((value - self.from_) / self.step) * self.step
+        return max(low, min(high, value))
 
     def _change(self, value: float) -> None:
         before = self.value
@@ -118,11 +119,11 @@ class Knob(Widget):
             elif self.enabled and event.type is EventType.POINTER_MOVE and self._drag is not None:
                 start_y, start_value = self._drag
                 self._change(
-                    start_value + (start_y - event.root_y) * (self.maximum - self.minimum) / 120
+                    start_value + (start_y - event.root_y) * (self.to - self.from_) / 120
                 )
                 event.handle()
             elif self.enabled and event.type is EventType.WHEEL and event.wheel_y:
-                increment = self.step or (self.maximum - self.minimum) / 50
+                increment = self.step or abs(self.to - self.from_) / 50
                 self._change(self.value + event.wheel_y * increment)
                 event.handle()
 
@@ -151,7 +152,7 @@ class Knob(Widget):
         span = math.radians(self.style.arc_span)
         start = (3 * math.pi - span) / 2
         end = start + span
-        angle = start + (end - start) * (self.value - self.minimum) / (self.maximum - self.minimum)
+        angle = start + (end - start) * (self.value - self.from_) / (self.to - self.from_)
         context.set_line_width(radius * _ARC_WIDTH_RATIO)
         context.set_line_cap(cairo.LINE_CAP_ROUND)
         context.set_source_rgba(*state.track)

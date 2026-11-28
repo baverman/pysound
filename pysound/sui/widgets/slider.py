@@ -24,8 +24,8 @@ class Slider(Widget):
     def __init__(
         self,
         *,
-        minimum: float = 0.0,
-        maximum: float = 1.0,
+        from_: float = 0.0,
+        to: float = 1.0,
         value: float = 0.0,
         step: float | None = None,
         orientation: Literal['horizontal', 'vertical'] = 'horizontal',
@@ -35,13 +35,13 @@ class Slider(Widget):
         minsize: SizeDef = None,
     ) -> None:
         super().__init__(style=style, minsize=minsize)
-        if not (math.isfinite(minimum) and math.isfinite(maximum) and minimum < maximum):
-            raise ValueError('slider requires a finite, increasing range')
+        if not (math.isfinite(from_) and math.isfinite(to) and from_ != to):
+            raise ValueError('slider requires a finite, non-empty range')
         if step is not None and (not math.isfinite(step) or step <= 0):
             raise ValueError('step must be positive and finite')
         if orientation not in ('horizontal', 'vertical'):
             raise ValueError('invalid slider orientation')
-        self.minimum, self.maximum, self.step = minimum, maximum, step
+        self.from_, self.to, self.step = from_, to, step
         self.orientation = orientation
         self.preferred_axis = 1 if orientation == 'vertical' else 0
         self._size = size
@@ -81,9 +81,10 @@ class Slider(Widget):
     def _clamp(self, value: float) -> float:
         if not math.isfinite(value):
             raise ValueError('value must be finite')
-        if self.minimum < value < self.maximum and self.step is not None:
-            value = self.minimum + round((value - self.minimum) / self.step) * self.step
-        return max(self.minimum, min(self.maximum, value))
+        low, high = sorted((self.from_, self.to))
+        if self.step is not None and low < value < high:
+            value = self.from_ + round((value - self.from_) / self.step) * self.step
+        return max(low, min(high, value))
 
     def _geometry(self, style: SliderStyle) -> tuple[float, float, float, float, float]:
         bounds = self.content_bounds()
@@ -110,7 +111,7 @@ class Slider(Widget):
         if self.orientation == 'vertical':
             fraction = 1 - fraction
         before = self.value
-        self.value = self.minimum + fraction * (self.maximum - self.minimum)
+        self.value = self.from_ + fraction * (self.to - self.from_)
         if self.value != before and self.action is not None:
             self.action(self)
 
@@ -150,7 +151,7 @@ class Slider(Widget):
             state = self.hovered_style
         draw_box(context, state, Rect(0, 0, self.bounds.width, self.bounds.height))
         track_start, track_end, thumb_start, thumb_end, center = self._geometry(state)
-        fraction = (self.value - self.minimum) / (self.maximum - self.minimum)
+        fraction = (self.value - self.from_) / (self.to - self.from_)
         vertical = self.orientation == 'vertical'
         position = (
             thumb_end - fraction * (thumb_end - thumb_start)

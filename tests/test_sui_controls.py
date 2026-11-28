@@ -102,7 +102,7 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
 def test_slider_drag_and_programmatic_update() -> None:
     changes: list[float] = []
     slider = Slider(
-        size=(160, 24), maximum=10, step=2, action=lambda source: changes.append(source.value)
+        size=(160, 24), to=10, step=2, action=lambda source: changes.append(source.value)
     )
     RootWidget()._adopt(slider)
     slider.set_theme(LIGHT_THEME)
@@ -123,7 +123,7 @@ def test_slider_drag_and_programmatic_update() -> None:
 
 def test_knob_drag_and_wheel() -> None:
     changes: list[float] = []
-    knob = Knob(maximum=10, value=2, step=1, action=lambda source: changes.append(source.value))
+    knob = Knob(to=10, value=2, step=1, action=lambda source: changes.append(source.value))
     RootWidget()._adopt(knob)
     knob.set_theme(LIGHT_THEME)
     knob.layout(Rect(0, 0, *knob.size))
@@ -198,3 +198,40 @@ def test_widget_demo_renders(monkeypatch: pytest.MonkeyPatch) -> None:
         assert window.render()
     finally:
         app.close()
+
+
+def test_slider_accepts_reversed_range() -> None:
+    changes: list[float] = []
+    slider = Slider(
+        size=(160, 24),
+        from_=1,
+        to=0,
+        step=0.25,
+        action=lambda source: changes.append(source.value),
+    )
+    RootWidget()._adopt(slider)
+    slider.set_theme(LIGHT_THEME)
+    slider.value = 0.3
+    assert slider.value == 0.25
+    slider.layout(Rect(0, 0, *slider.size))
+    dispatcher = EventDispatcher()
+
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_DOWN, 8, 8, 8, 8, 1))
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_MOVE, 200, 8, 200, 8))
+    dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_UP, 200, 8, 200, 8, 1))
+
+    assert changes == [1, 0]
+
+
+def test_knob_accepts_reversed_range() -> None:
+    changes: list[float] = []
+    knob = Knob(from_=10, to=0, value=2, step=1, action=lambda source: changes.append(source.value))
+    RootWidget()._adopt(knob)
+    knob.set_theme(LIGHT_THEME)
+    knob.layout(Rect(0, 0, *knob.size))
+    dispatcher = EventDispatcher()
+
+    dispatcher.dispatch(knob, PointerEvent(EventType.WHEEL, 36, 36, 36, 36, wheel_y=1))
+
+    assert knob.value == 3
+    assert changes == [3]

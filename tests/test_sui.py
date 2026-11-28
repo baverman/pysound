@@ -136,6 +136,42 @@ def test_container_adopts_children_once() -> None:
         HStack(label)
 
 
+
+def test_grid_flexible_tracks_stay_within_extent() -> None:
+    first = HStack(minsize=(280, 0))
+    second = HStack(minsize=(415, 0))
+    root = Grid(
+        Cell(first, align=Align.STRETCH),
+        Cell(second, align=Align.STRETCH),
+    )
+    RootWidget()._adopt(root)
+    root.set_theme(LIGHT_THEME)
+
+    root.layout(Rect(0, 0, 695, 40))
+
+    assert first.bounds.width == 280
+    assert second.bounds.width == 415
+    assert second.bounds.x + second.bounds.width == 695
+    assert root.overflow[0] == 0
+
+
+def test_grid_flexible_tracks_share_extra_space() -> None:
+    first = HStack(minsize=(100, 0))
+    second = HStack(minsize=(300, 0))
+    root = Grid(
+        Cell(first, align=Align.STRETCH),
+        Cell(second, align=Align.STRETCH),
+    )
+    RootWidget()._adopt(root)
+    root.set_theme(LIGHT_THEME)
+
+    root.layout(Rect(0, 0, 600, 40))
+
+    assert first.bounds.width == 175
+    assert second.bounds.width == 425
+    assert first.bounds.width + second.bounds.width == 600
+    assert root.overflow[0] == 0
+
 def test_grid_lays_out_and_dispatches_button_action() -> None:
     parent = RootWidget()
     activations: list[Button] = []

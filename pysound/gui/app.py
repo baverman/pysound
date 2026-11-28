@@ -1,21 +1,14 @@
 from __future__ import annotations
 
-import os
 import threading
-from collections.abc import Callable
 from dataclasses import MISSING, Field, fields, is_dataclass
 from typing import Any, cast, get_type_hints
 
-import customtkinter as ctk  # type: ignore[import-untyped]
-
-from .controls import (
-    _FIELD_METADATA_KEY,
-    FieldConfig,
-    FieldInfo,
-    Group,
-    Knob,
-    Radio,
-)
+from ..sui.backend_sdl3 import SdlApplication, SdlWindow
+from ..sui.layout import Align
+from ..sui.widgets import Widget
+from ..sui.widgets.grid import Cell, Grid, VStack
+from .controls import _FIELD_METADATA_KEY, FieldConfig, FieldInfo, Group, Knob, Radio
 from .widgets import (
     Container,
     Control,
@@ -26,17 +19,19 @@ from .widgets import (
     pack,
 )
 
+_KEYBOARD_INTERVAL = 1 / 60
+
 
 class App[T]:
-    """Build and bind a customtkinter tree for a dataclass type."""
+    """Build and bind a SUI widget tree for a dataclass type."""
 
     def __init__(
         self,
         description: type[T],
-        parent: Any | None = None,
+        parent: Grid | None = None,
         *,
         title: str | None = None,
-        padding: int = 8,
+        padding: float = 8,
     ) -> None:
         if not isinstance(description, type) or not is_dataclass(description):
             raise TypeError('description must be a dataclass type')
@@ -44,15 +39,15 @@ class App[T]:
         self.parent = parent
         self.title = title or description.__name__
         self.padding = padding
-        self._background: Any | None = None
-        self.root: Any | None = None
-        self.window: Any | None = None
-        self.widgets: dict[str, Any] = {}
+        self.application: SdlApplication | None = None
+        self.root: Grid | None = None
+        self.window: SdlWindow | None = None
+        self.widgets: dict[str, Widget] = {}
         self._controls: dict[tuple[str, ...], Control] = {}
         self._groups: dict[int, Container] = {}
         self._state: T | None = None
         self._syncing = False
-        self._scope: Any | None = None
+        self._keyboard: Any | None = None
 
     @property
     def state(self) -> T | None:
@@ -62,65 +57,34 @@ class App[T]:
         if not isinstance(state, self.description):
             raise TypeError(f'state must be an instance of {self.description.__name__}')
         self._state = state
-        if self.root is not None:
+        if self.window is not None:
             self._load_state()
-            self._bind_keyboard()
+            self._start_keyboard()
 
-    def _bind_keyboard(self) -> None:
-        """Keep the hidden ``keys`` field in sync with the keyboard."""
-
-        if self.window is None:
-            return
-
-        from .. import keys
-
-        def refresh(_event: Any) -> None:
-            if self._state is not None:
-                setattr(self._state, 'keys', keys.keyboard_state())
-
-        self.window.bind('<KeyPress>', refresh)
-        self.window.bind('<KeyRelease>', refresh)
-
-    def build(self, parent: Any | None = None) -> App[T]:
+    def build(self, parent: Grid | None = None) -> App[T]:
         if self.root is not None:
             return self
-
-        _configure_customtkinter()
-        parent = parent if parent is not None else self.parent
-        if parent is None:
-            self.window = ctk.CTk()
-            self.window.title(self.title)
-            parent = self.window
-        else:
-            self.window = parent.winfo_toplevel()
-
-        self._background = ctk.CTkFrame(parent)
-        self._background.pack(fill='both', expand=True)
-        self.root = ctk.CTkFrame(self._background, fg_color='transparent')
-        self.root.pack(fill='both', expand=True, padx=self.padding, pady=self.padding)
-        self._build_dataclass(self.description, self.root, ())
+        target = parent if parent is not None else self.parent
+        root: Grid = VStack(style={'padding': self.padding})
+        self.root = root
+        self._build_dataclass(self.description, root, ())
         if self._state is not None:
             self._load_state()
-            self._bind_keyboard()
+        if target is None:
+            self.application = SdlApplication()
+            self.window = self.application.create_window(self.title, root)
+            self._start_keyboard()
+        else:
+            target.append(Cell(root, align=Align.STRETCH))
         return self
 
-    def widget(self, path: str) -> Any:
+    def widget(self, path: str) -> Widget:
         return self.widgets[path]
 
     def mainloop(self) -> None:
         self.build()
-        if self.window is None:
-            raise RuntimeError('app window was not built')
-        self._open_scope()
-        self.window.mainloop()
-
-    def _open_scope(self) -> None:
-        from .scope import Scope
-
-        if self.window is None:
-            raise RuntimeError('app window was not built')
-        if self._scope is None or self._scope._closed:
-            self._scope = Scope(self.window)
+        application = self._require_application()
+        application.run()
 
     def play(self, generator: Any) -> None:
         """Run a pysound generator while this app owns the main loop."""
@@ -130,7 +94,7 @@ class App[T]:
         self.build()
         if self._state is None:
             raise RuntimeError('no state is bound')
-        self._open_scope()
+        application = self._require_application()
         stop = threading.Event()
         worker = threading.Thread(
             target=scream(play),
@@ -139,18 +103,37 @@ class App[T]:
             daemon=True,
         )
         worker.start()
-        if self.window is None:
-            raise RuntimeError('app window was not built')
         try:
-            self.window.mainloop()
+            application.run()
         finally:
             stop.set()
             worker.join()
 
+    def _require_application(self) -> SdlApplication:
+        if self.application is None:
+            raise RuntimeError('app has no window; build it without a parent container')
+        return self.application
+
+    def _start_keyboard(self) -> None:
+        """Keep the hidden ``keys`` field in sync with the keyboard."""
+
+        if self._keyboard is not None or self.application is None:
+            return
+        if 'keys' not in get_type_hints(self.description):
+            return
+
+        from .. import keys
+
+        def refresh() -> None:
+            if self._state is not None:
+                cast(Any, self._state).keys = keys.keyboard_state()
+
+        self._keyboard = self.application.call_every(_KEYBOARD_INTERVAL, refresh)
+
     def _build_dataclass(
         self,
         model_type: type[Any],
-        parent: Any,
+        parent: Grid,
         path: tuple[str, ...],
     ) -> None:
         groups: dict[int, Container] = {}
@@ -221,9 +204,9 @@ class App[T]:
             if config.nl or (isinstance(default, Group) and default.nl):
                 new_line = True
 
-    def _build_control(self, parent: Any, info: FieldInfo) -> None:
+    def _build_control(self, parent: Grid, info: FieldInfo) -> None:
         choices = info.config.choices
-        convert: Callable[[float], Any]
+        convert: Any
 
         if choices is None:
             if info.type is not float:
@@ -264,10 +247,10 @@ class App[T]:
 
 def build[T](
     description: type[T],
-    parent: Any | None = None,
+    parent: Grid | None = None,
     *,
     title: str | None = None,
-    padding: int = 8,
+    padding: float = 8,
 ) -> App[T]:
     """Build an app from a root dataclass type."""
 
@@ -292,13 +275,6 @@ def make[T](description: type[T]) -> T:
             )
         values[model_field.name] = make(field_type)
     return description(**values)
-
-
-def _configure_customtkinter() -> None:
-    zoom = os.environ.get('CTK_ZOOM')
-    if zoom is not None:
-        ctk.set_widget_scaling(float(zoom))
-    ctk.set_appearance_mode(ctk.get_appearance_mode())
 
 
 def _config_for(model_field: Field[Any]) -> FieldConfig:
@@ -334,3 +310,6 @@ def _set_path(state: Any, path: tuple[str, ...], value: Any) -> None:
 
 def _format_path(path: tuple[str, ...]) -> str:
     return '.'.join(path)
+
+
+__all__ = ['App', 'build', 'make']
