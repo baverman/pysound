@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .backend_sdl3 import SdlApplication
+from . import Application
 from .layout import Align
 from .widgets import Button, Label, Panel
 from .widgets.grid import Cell, HStack, VStack
@@ -33,7 +33,7 @@ def make_counter_panel() -> Panel:
 
 
 def main() -> None:
-    application = SdlApplication()
+    application = Application()
     application.create_window('PySound SUI', make_counter_panel(), (520, 180))
     application.run()
 

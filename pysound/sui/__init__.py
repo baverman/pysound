@@ -1,6 +1,6 @@
-from .backend_sdl3 import ScheduledCall, SdlApplication, SdlError, SdlWindow
 from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
 from .font import Font, FontStyle
+from .host import Application, ScheduledCall, Window
 from .layout import Align, AlignDef
 from .styles import (
     LIGHT,
@@ -28,6 +28,7 @@ __all__ = [
     'LIGHT',
     'Align',
     'AlignDef',
+    'Application',
     'BorderStyle',
     'BoxStyle',
     'Button',
@@ -53,9 +54,6 @@ __all__ = [
     'Position',
     'Rect',
     'ScheduledCall',
-    'SdlApplication',
-    'SdlError',
-    'SdlWindow',
     'SegmentedSelector',
     'Size',
     'Slider',
@@ -66,6 +64,7 @@ __all__ = [
     'VStack',
     'Waveform',
     'Widget',
+    'Window',
     'WindowEvent',
     'WindowStyle',
     'hex_color',

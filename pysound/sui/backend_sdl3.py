@@ -9,7 +9,8 @@ from typing import Any
 
 import cairo
 
-from ..sdl3 import ffi, lib
+from .. import sdl3
+from ..sdl3 import ffi
 from .events import (
     EventDispatcher,
     EventType,
@@ -25,10 +26,6 @@ from .types import Position, Rect, Size
 from .widgets import RootWidget, Widget
 
 
-class SdlError(RuntimeError):
-    pass
-
-
 class ScheduledCall:
     def __init__(self, callback: Callable[[], None], interval: float | None) -> None:
         self._callback = callback
@@ -39,18 +36,18 @@ class ScheduledCall:
         self.cancelled = True
 
 
-class SdlWindow:
+class Window:
     surface: cairo.ImageSurface
     context: cairo.Context[cairo.ImageSurface]
 
     def __init__(
         self,
-        application: SdlApplication,
+        application: Application,
         title: str,
         root: Widget,
         size: Size | None = None,
         *,
-        owner: SdlWindow | None = None,
+        owner: Window | None = None,
         scale: float | None = None,
         theme: Theme | None = None,
         resizable: bool = True,
@@ -77,34 +74,31 @@ class SdlWindow:
         if size is None:
             size = root.size
         self._full_repaint = True
+        self._size_changed = True
         self.debug_damage = os.getenv('SUI_DEBUG_DAMAGE') == '1'
         self.closed = False
         self.shown = False
         window_width = max(1, round(size[0] * zoom))
         window_height = max(1, round(size[1] * zoom))
-        flags = lib.SDL_WINDOW_HIDDEN
+        flags = sdl3.SDL_WINDOW_HIDDEN
         if resizable:
-            flags |= lib.SDL_WINDOW_RESIZABLE
-        self._window = lib.SDL_CreateWindow(
-            title.encode('utf-8'),
-            window_width,
-            window_height,
-            flags,
-        )
-        if not self._window:
-            raise SdlError(_sdl_error())
-        self._owned: set[SdlWindow] = set()
+            flags |= sdl3.SDL_WINDOW_RESIZABLE
+        self._window = sdl3.SDL_CreateWindow(title, window_width, window_height, flags)
+        self._owned: set[Window] = set()
         self._owner = owner
         if owner is not None:
-            if not lib.SDL_SetWindowParent(self._window, owner._window):
-                lib.SDL_DestroyWindow(self._window)
-                raise SdlError(_sdl_error())
+            try:
+                sdl3.SDL_SetWindowParent(self._window, owner._window)
+            except RuntimeError:
+                sdl3.SDL_DestroyWindow(self._window)
+                raise
             owner._owned.add(self)
-        self.window_id = int(lib.SDL_GetWindowID(self._window))
-        self._renderer = lib.SDL_CreateRenderer(self._window, ffi.NULL)
-        if not self._renderer:
-            lib.SDL_DestroyWindow(self._window)
-            raise SdlError(_sdl_error())
+        self.window_id = sdl3.SDL_GetWindowID(self._window)
+        try:
+            self._renderer = sdl3.SDL_CreateRenderer(self._window)
+        except RuntimeError:
+            sdl3.SDL_DestroyWindow(self._window)
+            raise
         self._texture: Any = None
         self._pixels = bytearray()
         self._pixel_array: Any = None
@@ -122,15 +116,11 @@ class SdlWindow:
     @property
     def position(self) -> Position:
         """Window position on the desktop in physical pixels."""
-        x, y = ffi.new('int *'), ffi.new('int *')
-        if not lib.SDL_GetWindowPosition(self._window, x, y):
-            raise SdlError(_sdl_error())
-        return x[0], y[0]
+        return sdl3.SDL_GetWindowPosition(self._window)
 
     def move(self, position: Position) -> None:
         """Move the window to a desktop position in physical pixels."""
-        if not lib.SDL_SetWindowPosition(self._window, *position):
-            raise SdlError(_sdl_error())
+        sdl3.SDL_SetWindowPosition(self._window, *position)
 
     @property
     def frame(self) -> Rect:
@@ -145,18 +135,18 @@ class SdlWindow:
         self.move((position[0] + left, position[1] + top))
 
     def _borders(self) -> tuple[int, int, int, int]:
-        top, left, bottom, right = (ffi.new('int *') for _ in range(4))
-        if not lib.SDL_GetWindowBordersSize(self._window, top, left, bottom, right):
+        try:
+            return sdl3.SDL_GetWindowBordersSize(self._window)
+        except RuntimeError:
             return 0, 0, 0, 0
-        return top[0], left[0], bottom[0], right[0]
 
     def resize(self, size: Size) -> None:
         """Resize the window to a size in physical pixels."""
         width, height = size
         requested = (round(width / self._device_ratio), round(height / self._device_ratio))
-        if not lib.SDL_SetWindowSize(self._window, *requested):
-            raise SdlError(_sdl_error())
-        self._resize(*self._pixel_size())
+        sdl3.SDL_SetWindowSize(self._window, *requested)
+        self._size_changed = True
+        # self._resize(*self._pixel_size())
 
     def set_geometry(self, position: Position, size: Size) -> None:
         self.move(position)
@@ -192,6 +182,13 @@ class SdlWindow:
         if not regions:
             return False
 
+        if self._size_changed:
+            self._size_changed = False
+            w, h = self._pixel_size()
+            if (w, h) != (self._width, self._height):
+                self._width, self._height = w, h
+                self._create_rendering_resources(w, h)
+
         context = self.context
         outlines: list[tuple[int, int, int, int]] = []
         for region in regions:
@@ -223,25 +220,29 @@ class SdlWindow:
                 root.draw(context, damage)
             context.restore()
         self.surface.flush()
-        if not lib.SDL_UpdateTexture(
+
+        sdl3.SDL_UpdateTexture(
             self._texture,
             ffi.NULL,
             self._pixel_array,
             self.surface.get_stride(),
-        ):
-            raise SdlError(_sdl_error())
-        if not lib.SDL_RenderTexture(self._renderer, self._texture, ffi.NULL, ffi.NULL):
-            raise SdlError(_sdl_error())
+        )
+        self._present_texture(outlines)
+        return True
+
+    def _present_texture(self, outlines: list[tuple[int, int, int, int]] | None = None) -> None:
+        if not self._texture:
+            return
+        destination = ffi.new(
+            'SDL_FRect *', (0, 0, self.surface.get_width(), self.surface.get_height())
+        )
+        sdl3.SDL_RenderTexture(self._renderer, self._texture, ffi.NULL, destination)
         if outlines:
-            if not lib.SDL_SetRenderDrawColor(self._renderer, 255, 0, 255, 255):
-                raise SdlError(_sdl_error())
+            sdl3.SDL_SetRenderDrawColor(self._renderer, 255, 0, 255, 255)
             for bounds in outlines:
                 rect = ffi.new('SDL_FRect *', bounds)
-                if not lib.SDL_RenderRect(self._renderer, rect):
-                    raise SdlError(_sdl_error())
-        if not lib.SDL_RenderPresent(self._renderer):
-            raise SdlError(_sdl_error())
-        return True
+                sdl3.SDL_RenderRect(self._renderer, rect)
+        sdl3.SDL_RenderPresent(self._renderer)
 
     def _damage_regions(self, pending: list[Rect]) -> list[Rect]:
         bounds = Rect(0, 0, self._width / self.scale, self._height / self.scale)
@@ -264,7 +265,7 @@ class SdlWindow:
             return
         self._full_repaint = True
         self.render()
-        lib.SDL_ShowWindow(self._window)
+        sdl3.SDL_ShowWindow(self._window)
         self.shown = True
 
     def handle_event(self, event: Any) -> bool:
@@ -281,34 +282,18 @@ class SdlWindow:
         self._owned.clear()
         self.application._windows.pop(self.window_id, None)
         if self._texture:
-            lib.SDL_DestroyTexture(self._texture)
+            sdl3.SDL_DestroyTexture(self._texture)
             self._texture = None
-        if self._renderer:
-            lib.SDL_DestroyRenderer(self._renderer)
-            self._renderer = None
-        if self._window:
-            lib.SDL_DestroyWindow(self._window)
-            self._window = None
+        sdl3.SDL_DestroyRenderer(self._renderer)
+        sdl3.SDL_DestroyWindow(self._window)
 
     def _pixel_size(self) -> tuple[int, int]:
-        width, height = ffi.new('int *'), ffi.new('int *')
-        if not lib.SDL_GetWindowSizeInPixels(self._window, width, height):
-            raise SdlError(_sdl_error())
-        return width[0], height[0]
-
-    def _resize(self, width: int, height: int) -> None:
-        width = max(1, width)
-        height = max(1, height)
-        if (width, height) == (self._width, self._height):
-            return
-        self._width = width
-        self._height = height
-        self._create_rendering_resources(width, height)
-        self.layout()
+        return sdl3.SDL_GetWindowSizeInPixels(self._window)
 
     def _create_rendering_resources(self, width: int, height: int) -> None:
         if self._texture:
-            lib.SDL_DestroyTexture(self._texture)
+            sdl3.SDL_DestroyTexture(self._texture)
+            self._texture = None
         stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_ARGB32, width)
         self._pixels = bytearray(stride * height)
         self._pixel_array = ffi.from_buffer(self._pixels)
@@ -320,23 +305,21 @@ class SdlWindow:
             stride,
         )
         self.context = cairo.Context(self.surface)
-        self._texture = lib.SDL_CreateTexture(
+        self._texture = sdl3.SDL_CreateTexture(
             self._renderer,
-            lib.SDL_PIXELFORMAT_ARGB8888,
-            lib.SDL_TEXTUREACCESS_STREAMING,
+            sdl3.SDL_PIXELFORMAT_ARGB8888,
+            sdl3.SDL_TEXTUREACCESS_STREAMING,
             width,
             height,
         )
-        if not self._texture:
-            raise SdlError(_sdl_error())
-        lib.SDL_SetTextureBlendMode(self._texture, lib.SDL_BLENDMODE_NONE)
+        sdl3.SDL_SetTextureBlendMode(self._texture, sdl3.SDL_BLENDMODE_NONE)
 
 
-class SdlApplication:
+class Application:
     def __init__(self) -> None:
-        if not lib.SDL_Init(lib.SDL_INIT_VIDEO):
-            raise SdlError(_sdl_error())
-        self._windows: dict[int, SdlWindow] = {}
+        sdl3.SDL_SetHint('SDL_VIDEO_X11_ENABLE_XSYNC_EXT', '1')
+        sdl3.SDL_Init(sdl3.SDL_INIT_VIDEO)
+        self._windows: dict[int, Window] = {}
         self._scheduled: list[tuple[float, int, ScheduledCall]] = []
         self._schedule_sequence = 0
         self._closed = False
@@ -347,14 +330,14 @@ class SdlApplication:
         root: Widget,
         size: Size | None = None,
         *,
-        owner: SdlWindow | None = None,
+        owner: Window | None = None,
         scale: float | None = None,
         theme: Theme | None = None,
         resizable: bool = True,
         show: bool = True,
-    ) -> SdlWindow:
+    ) -> Window:
         """Create a window, optionally using the root's preferred logical size."""
-        window = SdlWindow(
+        window = Window(
             self,
             title,
             root,
@@ -375,10 +358,10 @@ class SdlApplication:
     def call_every(self, interval: float, callback: Callable[[], None]) -> ScheduledCall:
         return self._schedule(interval, callback, interval)
 
-    def poll_events(self) -> set[SdlWindow]:
+    def poll_events(self) -> set[Window]:
         """Dispatch queued events and return windows with pending paint or layout."""
         event = ffi.new('SDL_Event *')
-        while lib.SDL_PollEvent(event):
+        while sdl3.SDL_PollEvent(event):
             if not self._process_event(event):
                 break
         return {window for window in self._windows.values() if window._needs_paint}
@@ -390,7 +373,7 @@ class SdlApplication:
                 for window in list(self._windows.values()):
                     window.render()
                 timeout = self._next_timeout_ms()
-                received = lib.SDL_WaitEventTimeout(event, timeout if timeout is not None else 100)
+                received = sdl3.SDL_WaitEventTimeout(event, timeout if timeout is not None else 100)
                 if received and not self._process_event(event):
                     break
                 self.poll_events()
@@ -409,7 +392,7 @@ class SdlApplication:
         self._scheduled.clear()
         for window in list(self._windows.values()):
             window.close()
-        lib.SDL_QuitSubSystem(lib.SDL_INIT_VIDEO)
+        sdl3.SDL_QuitSubSystem(sdl3.SDL_INIT_VIDEO)
 
     def _schedule(
         self,
@@ -449,7 +432,7 @@ class SdlApplication:
                 self._push_scheduled(time.monotonic() + call._interval, call)
 
     def _process_event(self, event: Any) -> bool:
-        if event.type == lib.SDL_EVENT_QUIT:
+        if event.type == sdl3.SDL_EVENT_QUIT:
             for close_window in list(self._windows.values()):
                 close_window.close()
             return False
@@ -459,54 +442,55 @@ class SdlApplication:
             self._dispatch(window, event)
         return True
 
-    def _dispatch(self, window: SdlWindow, event: Any) -> None:
+    def _dispatch(self, window: Window, event: Any) -> None:
         dispatcher = window.dispatcher
         root = window.root
-        if lib.SDL_EVENT_WINDOW_FIRST <= event.type <= lib.SDL_EVENT_WINDOW_LAST:
-            if event.type == lib.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        if sdl3.SDL_EVENT_WINDOW_FIRST <= event.type <= sdl3.SDL_EVENT_WINDOW_LAST:
+            if event.type == sdl3.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 close_event = WindowEvent(EventType.WINDOW_CLOSE)
                 dispatcher.dispatch(root, close_event)
                 if not close_event.default_prevented:
                     window.close()
                 return
             if event.type in (
-                lib.SDL_EVENT_WINDOW_RESIZED,
-                lib.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED,
+                sdl3.SDL_EVENT_WINDOW_RESIZED,
+                sdl3.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED,
             ):
+                window._size_changed = True
                 width, height = window._pixel_size()
-                window._resize(width, height)
                 dispatcher.dispatch(root, WindowEvent(EventType.WINDOW_RESIZE, width, height))
-            elif event.type == lib.SDL_EVENT_WINDOW_EXPOSED:
+            elif event.type == sdl3.SDL_EVENT_WINDOW_EXPOSED:
+                window._size_changed = True
                 window._full_repaint = True
-            elif event.type == lib.SDL_EVENT_WINDOW_MOUSE_LEAVE:
+            elif event.type == sdl3.SDL_EVENT_WINDOW_MOUSE_LEAVE:
                 dispatcher.pointer_leave()
-            elif event.type == lib.SDL_EVENT_WINDOW_FOCUS_GAINED:
+            elif event.type == sdl3.SDL_EVENT_WINDOW_FOCUS_GAINED:
                 dispatcher.dispatch(root, WindowEvent(EventType.FOCUS_GAINED))
-            elif event.type == lib.SDL_EVENT_WINDOW_FOCUS_LOST:
+            elif event.type == sdl3.SDL_EVENT_WINDOW_FOCUS_LOST:
                 dispatcher.dispatch(root, WindowEvent(EventType.FOCUS_LOST))
             return
 
         window._ensure_layout()
         scale = window.scale
-        if event.type == lib.SDL_EVENT_MOUSE_MOTION:
+        if event.type == sdl3.SDL_EVENT_MOUSE_MOTION:
             x = event.motion.x / scale
             y = event.motion.y / scale
             dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, x, y, x, y))
-        elif event.type in (lib.SDL_EVENT_MOUSE_BUTTON_DOWN, lib.SDL_EVENT_MOUSE_BUTTON_UP):
+        elif event.type in (sdl3.SDL_EVENT_MOUSE_BUTTON_DOWN, sdl3.SDL_EVENT_MOUSE_BUTTON_UP):
             x = event.button.x / scale
             y = event.button.y / scale
             event_type = (
                 EventType.POINTER_DOWN
-                if event.type == lib.SDL_EVENT_MOUSE_BUTTON_DOWN
+                if event.type == sdl3.SDL_EVENT_MOUSE_BUTTON_DOWN
                 else EventType.POINTER_UP
             )
             dispatcher.dispatch(
                 root, PointerEvent(event_type, x, y, x, y, int(event.button.button))
             )
-        elif event.type == lib.SDL_EVENT_MOUSE_WHEEL:
+        elif event.type == sdl3.SDL_EVENT_MOUSE_WHEEL:
             x = dispatcher.pointer_x
             y = dispatcher.pointer_y
-            direction = -1 if event.wheel.direction == lib.SDL_MOUSEWHEEL_FLIPPED else 1
+            direction = -1 if event.wheel.direction == sdl3.SDL_MOUSEWHEEL_FLIPPED else 1
             dispatcher.dispatch(
                 root,
                 PointerEvent(
@@ -519,9 +503,9 @@ class SdlApplication:
                     wheel_y=float(event.wheel.y * direction),
                 ),
             )
-        elif event.type in (lib.SDL_EVENT_KEY_DOWN, lib.SDL_EVENT_KEY_UP):
+        elif event.type in (sdl3.SDL_EVENT_KEY_DOWN, sdl3.SDL_EVENT_KEY_UP):
             event_type = (
-                EventType.KEY_DOWN if event.type == lib.SDL_EVENT_KEY_DOWN else EventType.KEY_UP
+                EventType.KEY_DOWN if event.type == sdl3.SDL_EVENT_KEY_DOWN else EventType.KEY_UP
             )
             dispatcher.dispatch(
                 root,
@@ -532,30 +516,25 @@ class SdlApplication:
                     bool(event.key.repeat),
                 ),
             )
-        elif event.type == lib.SDL_EVENT_TEXT_INPUT:
+        elif event.type == sdl3.SDL_EVENT_TEXT_INPUT:
             text = ffi.string(event.text.text).decode('utf-8')
             dispatcher.dispatch(root, TextInputEvent(EventType.TEXT_INPUT, text))
 
 
 def _event_window_id(event: Any) -> int:
-    if lib.SDL_EVENT_WINDOW_FIRST <= event.type <= lib.SDL_EVENT_WINDOW_LAST:
+    if sdl3.SDL_EVENT_WINDOW_FIRST <= event.type <= sdl3.SDL_EVENT_WINDOW_LAST:
         return int(event.window.windowID)
-    if event.type == lib.SDL_EVENT_MOUSE_MOTION:
+    if event.type == sdl3.SDL_EVENT_MOUSE_MOTION:
         return int(event.motion.windowID)
-    if event.type in (lib.SDL_EVENT_MOUSE_BUTTON_DOWN, lib.SDL_EVENT_MOUSE_BUTTON_UP):
+    if event.type in (sdl3.SDL_EVENT_MOUSE_BUTTON_DOWN, sdl3.SDL_EVENT_MOUSE_BUTTON_UP):
         return int(event.button.windowID)
-    if event.type == lib.SDL_EVENT_MOUSE_WHEEL:
+    if event.type == sdl3.SDL_EVENT_MOUSE_WHEEL:
         return int(event.wheel.windowID)
-    if event.type in (lib.SDL_EVENT_KEY_DOWN, lib.SDL_EVENT_KEY_UP):
+    if event.type in (sdl3.SDL_EVENT_KEY_DOWN, sdl3.SDL_EVENT_KEY_UP):
         return int(event.key.windowID)
-    if event.type == lib.SDL_EVENT_TEXT_INPUT:
+    if event.type == sdl3.SDL_EVENT_TEXT_INPUT:
         return int(event.text.windowID)
     return 0
 
 
-def _sdl_error() -> str:
-    error = lib.SDL_GetError()
-    return ffi.string(error).decode('utf-8', errors='replace') if error else 'unknown SDL3 error'
-
-
-__all__ = ['ScheduledCall', 'SdlApplication', 'SdlError', 'SdlWindow']
+__all__ = ['Application', 'ScheduledCall', 'Window']

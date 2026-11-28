@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .backend_sdl3 import SdlApplication, SdlWindow
+from . import Application, Window
 from .layout import Align
 from .widgets import Button, Label, Panel
 from .widgets.grid import Cell, HStack, VStack
@@ -9,10 +9,10 @@ SIDES = ('Top', 'Bottom', 'Left', 'Right')
 
 
 class Demo:
-    def __init__(self, application: SdlApplication) -> None:
+    def __init__(self, application: Application) -> None:
         self.application = application
-        self.window: SdlWindow | None = None
-        self.child: SdlWindow | None = None
+        self.window: Window | None = None
+        self.child: Window | None = None
         self.child_label: Label | None = None
 
     def grow(self, _: Button) -> None:
@@ -82,7 +82,7 @@ def make_panel(demo: Demo) -> Panel:
 
 
 def main() -> None:
-    application = SdlApplication()
+    application = Application()
     demo = Demo(application)
     demo.window = application.create_window('Window geometry', make_panel(demo))
     application.run()

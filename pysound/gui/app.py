@@ -4,7 +4,7 @@ import threading
 from dataclasses import MISSING, Field, fields, is_dataclass
 from typing import Any, cast, get_type_hints
 
-from ..sui.backend_sdl3 import SdlApplication, SdlWindow
+from ..sui import Application, Window
 from ..sui.layout import Align
 from ..sui.widgets import Widget
 from ..sui.widgets.grid import Cell, Grid, VStack
@@ -39,9 +39,9 @@ class App[T]:
         self.parent = parent
         self.title = title or description.__name__
         self.padding = padding
-        self.application: SdlApplication | None = None
+        self.application: Application | None = None
         self.root: Grid | None = None
-        self.window: SdlWindow | None = None
+        self.window: Window | None = None
         self.widgets: dict[str, Widget] = {}
         self._controls: dict[tuple[str, ...], Control] = {}
         self._groups: dict[int, Container] = {}
@@ -71,7 +71,7 @@ class App[T]:
         if self._state is not None:
             self._load_state()
         if target is None:
-            self.application = SdlApplication()
+            self.application = Application()
             self.window = self.application.create_window(self.title, root)
             self._start_keyboard()
         else:
@@ -109,7 +109,7 @@ class App[T]:
             stop.set()
             worker.join()
 
-    def _require_application(self) -> SdlApplication:
+    def _require_application(self) -> Application:
         if self.application is None:
             raise RuntimeError('app has no window; build it without a parent container')
         return self.application

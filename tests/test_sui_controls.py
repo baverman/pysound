@@ -5,12 +5,12 @@ import pytest
 
 from pysound.sui import (
     Align,
+    Application,
     Frame,
     Knob,
     Label,
     Panel,
     Rect,
-    SdlApplication,
     SegmentedSelector,
     Slider,
 )
@@ -78,7 +78,7 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
 
     drawn: list[Label] = []
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         child = RecordingLabel('Content')
         frame = Frame(child)
@@ -189,7 +189,7 @@ def test_unselected_segment_highlights_on_hover() -> None:
 
 def test_widget_demo_renders(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         root = make_widget_panel()
         window = app.create_window('Widget demo', root, (530, 460), scale=1.0, show=False)

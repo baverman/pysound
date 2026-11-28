@@ -5,9 +5,9 @@ from dataclasses import replace
 import cairo
 import pytest
 
-from pysound.sdl3 import ffi, lib
-from pysound.sui import backend_sdl3
-from pysound.sui.backend_sdl3 import SdlApplication
+from pysound import sdl3
+from pysound.sdl3 import ffi
+from pysound.sui import Application, backend_sdl3
 from pysound.sui.events import Event, EventDispatcher, EventMask, EventType, KeyEvent, PointerEvent
 from pysound.sui.layout import Align, align
 from pysound.sui.oklab import shift_lightness
@@ -306,7 +306,7 @@ def test_sdl_default_scale(monkeypatch: pytest.MonkeyPatch, zoom: str | None) ->
     else:
         monkeypatch.setenv('SUI_ZOOM', zoom)
 
-    app = SdlApplication()
+    app = Application()
     try:
         override = app.create_window('Explicit scale', Label(''), (50, 30), scale=1.0)
         assert override.surface.get_width() == 50
@@ -324,7 +324,7 @@ def test_sdl_default_scale(monkeypatch: pytest.MonkeyPatch, zoom: str | None) ->
 
 def test_sdl_window_geometry_uses_physical_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         window = app.create_window('Geometry test', Label(''), (60, 40), scale=1.5)
         assert window.size == (90, 60)
@@ -346,27 +346,9 @@ def test_sdl_window_geometry_uses_physical_pixels(monkeypatch: pytest.MonkeyPatc
 
 
 def test_sdl_frame_includes_window_borders(monkeypatch: pytest.MonkeyPatch) -> None:
-    class DecoratedLib:
-        def __init__(self, lib: object) -> None:
-            self._lib = lib
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._lib, name)
-
-        def SDL_GetWindowBordersSize(
-            self,
-            window: object,
-            top: object,
-            left: object,
-            bottom: object,
-            right: object,
-        ) -> bool:
-            top[0], left[0], bottom[0], right[0] = 20, 5, 5, 5
-            return True
-
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    monkeypatch.setattr(backend_sdl3, 'lib', DecoratedLib(backend_sdl3.lib))
-    app = SdlApplication()
+    monkeypatch.setattr(sdl3, 'SDL_GetWindowBordersSize', lambda window: (20, 5, 5, 5))
+    app = backend_sdl3.Application()
     try:
         window = app.create_window('Frame test', Label(''), (50, 30))
         window.move((100, 200))
@@ -381,19 +363,9 @@ def test_sdl_frame_includes_window_borders(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_sdl_owner_window_closes_owned_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    class ParentCapableLib:
-        def __init__(self, lib: object) -> None:
-            self._lib = lib
-
-        def __getattr__(self, name: str) -> object:
-            return getattr(self._lib, name)
-
-        def SDL_SetWindowParent(self, window: object, parent: object) -> bool:
-            return True
-
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    monkeypatch.setattr(backend_sdl3, 'lib', ParentCapableLib(backend_sdl3.lib))
-    app = SdlApplication()
+    monkeypatch.setattr(sdl3, 'SDL_SetWindowParent', lambda window, parent: None)
+    app = backend_sdl3.Application()
     try:
         owner = app.create_window('Owner', Label(''), (100, 60))
         child = app.create_window('Child', Label(''), (50, 30), owner=owner)
@@ -413,7 +385,7 @@ def test_sdl_scheduled_calls_are_ordered_and_cancellable(
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     now = 10.0
     monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: now)
-    app = SdlApplication()
+    app = Application()
     try:
         called: list[str] = []
         cancelled = app.call_later(0.5, lambda: called.append('cancelled'))
@@ -436,7 +408,7 @@ def test_sdl_recurring_calls_use_fixed_delay(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     now = 20.0
     monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: now)
-    app = SdlApplication()
+    app = Application()
     try:
         called: list[float] = []
 
@@ -466,7 +438,7 @@ def test_sdl_callbacks_scheduled_by_callback_wait_for_next_iteration(
 ) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: 30.0)
-    app = SdlApplication()
+    app = Application()
     try:
         called: list[str] = []
 
@@ -487,7 +459,7 @@ def test_sdl_callbacks_scheduled_by_callback_wait_for_next_iteration(
 def test_sdl_run_executes_due_callback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
     monkeypatch.setattr(backend_sdl3.time, 'monotonic', lambda: 40.0)
-    app = SdlApplication()
+    app = Application()
     window = app.create_window('Scheduler test', Label(''), (50, 30))
     app.call_later(0, window.close)
 
@@ -498,7 +470,7 @@ def test_sdl_run_executes_due_callback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_sdl_create_window_shows_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         window = app.create_window('Shown', Label(''), (50, 30))
 
@@ -510,7 +482,7 @@ def test_sdl_create_window_shows_by_default(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_sdl_create_window_can_defer_showing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         window = app.create_window('Hidden', Label(''), (50, 30), show=False)
         assert not window.shown
@@ -538,12 +510,12 @@ def test_sdl_window_close_request_can_be_cancelled(monkeypatch: pytest.MonkeyPat
             return False
 
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = backend_sdl3.Application()
     try:
         root = CloseHandler()
         window = app.create_window('Close test', root, (50, 30))
         event = ffi.new('SDL_Event *')
-        event.window.type = lib.SDL_EVENT_WINDOW_CLOSE_REQUESTED
+        event.window.type = sdl3.SDL_EVENT_WINDOW_CLOSE_REQUESTED
         event.window.windowID = window.window_id
 
         app._dispatch(window, event)
@@ -560,7 +532,7 @@ def test_sdl_window_close_request_can_be_cancelled(monkeypatch: pytest.MonkeyPat
 
 def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = backend_sdl3.Application()
     try:
         activations: list[Button] = []
 
@@ -575,13 +547,13 @@ def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.Mon
 
         # The second click is outside the old bounds, but inside the new bounds.
         for x in (5, int(old_width) + 5):
-            for event_type in (lib.SDL_EVENT_MOUSE_BUTTON_DOWN, lib.SDL_EVENT_MOUSE_BUTTON_UP):
+            for event_type in (sdl3.SDL_EVENT_MOUSE_BUTTON_DOWN, sdl3.SDL_EVENT_MOUSE_BUTTON_UP):
                 event = ffi.new('SDL_Event *')
                 event.button.type = event_type
                 event.button.windowID = window.window_id
-                event.button.button = lib.SDL_BUTTON_LEFT
+                event.button.button = sdl3.SDL_BUTTON_LEFT
                 event.button.x, event.button.y = x, 5
-                assert lib.SDL_PushEvent(event)
+                sdl3.SDL_PushEvent(event)
 
         assert window in app.poll_events()
         assert activations == [button, button]
@@ -610,7 +582,7 @@ def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatc
             super().draw(context, damage)
 
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = backend_sdl3.Application()
     try:
         left, right = RecordingLabel('old'), RecordingLabel('right')
         root = HStack(left, right, gap=10, style={'padding': 5})
@@ -621,10 +593,10 @@ def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatc
         right.paints.clear()
 
         event = ffi.new('SDL_Event *')
-        event.motion.type = lib.SDL_EVENT_MOUSE_MOTION
+        event.motion.type = sdl3.SDL_EVENT_MOUSE_MOTION
         event.motion.windowID = window.window_id
         event.motion.x, event.motion.y = 55, 6
-        assert lib.SDL_PushEvent(event)
+        sdl3.SDL_PushEvent(event)
         assert window not in app.poll_events()
         assert not window.render()
 
@@ -647,7 +619,7 @@ def test_sdl_combines_damage_at_paint_after_clipping(monkeypatch: pytest.MonkeyP
 
     paints: list[Rect] = []
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = SdlApplication()
+    app = Application()
     try:
         root = RecordingLabel('')
         window = app.create_window('Damage test', root, (50, 30), scale=1.5, show=False)
@@ -683,7 +655,7 @@ def test_sdl_damage_overlay_does_not_modify_cairo_surface(
         monkeypatch.setenv('SUI_DEBUG_DAMAGE', '1')
     else:
         monkeypatch.delenv('SUI_DEBUG_DAMAGE', raising=False)
-    app = SdlApplication()
+    app = Application()
     try:
         root = Label('')
         window = app.create_window('Overlay test', root, (50, 30), scale=1.5, show=False)

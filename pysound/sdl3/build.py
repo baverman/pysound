@@ -157,6 +157,7 @@ ffibuilder.cdef(
     _Bool SDL_Init(SDL_InitFlags flags);
     void SDL_QuitSubSystem(SDL_InitFlags flags);
     const char *SDL_GetError(void);
+    _Bool SDL_SetHint(const char *name, const char *value);
 
     SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags);
     void SDL_DestroyWindow(SDL_Window *window);

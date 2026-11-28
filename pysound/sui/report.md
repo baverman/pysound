@@ -21,7 +21,7 @@ SUI already provides equivalents for the main UI primitives used by PySound:
 - Custom Cairo drawing
 - Theme colors and fonts
 - Window resize handling
-- Window destruction through `SdlWindow.close()`
+- Window destruction through `Window.close()`
 - Cancellable one-shot and recurring callbacks
 - Window move, resize, set_geometry, and position queries
 - Cancellable window close request events
