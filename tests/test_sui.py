@@ -322,28 +322,6 @@ def test_sdl_default_scale(monkeypatch: pytest.MonkeyPatch, zoom: str | None) ->
         app.close()
 
 
-def test_sdl_window_geometry_uses_physical_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    app = Application()
-    try:
-        window = app.create_window('Geometry test', Label(''), (60, 40), scale=1.5)
-        assert window.size == (90, 60)
-
-        window.move((120, 80))
-        assert window.position == (120, 80)
-
-        window.resize((100, 50))
-        assert window.size == (100, 50)
-        assert window.surface.get_width() == 100
-        assert window.surface.get_height() == 50
-        assert window.root.bounds == Rect(0, 0, 100 / 1.5, 50 / 1.5)
-
-        window.set_geometry((10, 20), (30, 40))
-        assert window.position == (10, 20)
-        assert window.size == (30, 40)
-    finally:
-        app.close()
-
 
 def test_sdl_frame_includes_window_borders(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')

@@ -146,7 +146,6 @@ class Window:
         requested = (round(width / self._device_ratio), round(height / self._device_ratio))
         sdl3.SDL_SetWindowSize(self._window, *requested)
         self._size_changed = True
-        # self._resize(*self._pixel_size())
 
     def set_geometry(self, position: Position, size: Size) -> None:
         self.move(position)
