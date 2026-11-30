@@ -26,7 +26,9 @@ class Font:
         weight = cairo.FONT_WEIGHT_BOLD if style.weight >= 600 else cairo.FONT_WEIGHT_NORMAL
         self.face = get_font_face(style.family, weight)
         matrix = cairo.Matrix(xx=self.size, yy=self.size)
-        self.scaled = cairo.ScaledFont(self.face, matrix, cairo.Matrix(), cairo.FontOptions())
+        self.options = cairo.FontOptions()
+        self.options.set_hint_metrics(cairo.HINT_METRICS_OFF)
+        self.scaled = cairo.ScaledFont(self.face, matrix, cairo.Matrix(), self.options)
 
     def text_size(self, text: str) -> tuple[float, float]:
         return self.text_width(text), self.line_height()
@@ -34,6 +36,9 @@ class Font:
     def text_width(self, text: str) -> float:
         extents = self.scaled.text_extents(text)
         return max(extents.width, extents.x_advance)
+
+    def text_advance(self, text: str) -> float:
+        return self.scaled.text_extents(text).x_advance
 
     def line_height(self) -> float:
         ascent, descent, *_ = self.scaled.extents()
@@ -46,6 +51,7 @@ class Font:
     def apply(self, context: cairo.Context[Any]) -> None:
         context.set_font_face(self.face)
         context.set_font_size(self.size)
+        context.set_font_options(self.options)
 
 
 @cache

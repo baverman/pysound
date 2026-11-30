@@ -33,6 +33,14 @@ class LabelStyle(BoxStyle):
 
 
 @dataclass(frozen=True)
+class TextEntryStyle(BoxStyle):
+    content: TextStyle
+    width: float
+    selection: Color
+    caret: Color
+
+
+@dataclass(frozen=True)
 class ButtonStyle(BoxStyle):
     content: TextStyle
 
@@ -107,6 +115,19 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'window': {'bg': {'ref': 'color_base'}},
     'label': {'extends': ['body']},
+    'entry': {
+        'extends': ['body'],
+        'width': 160,
+        'padding': [6, 8],
+        'bg': '#ffffff',
+        'border': {'radius': 4, 'width': 1, 'color': {'ref': 'color_border'}},
+        'selection': '#3b8ed066',
+        'caret': {'ref': 'color_content'},
+    },
+    'entry:focused': {
+        'extends': ['entry'],
+        'border': {'color': {'ref': 'color_accent'}},
+    },
     'frame': {
         'extends': ['body'],
         'padding': 12,

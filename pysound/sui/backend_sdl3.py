@@ -67,7 +67,10 @@ class Window:
         self.theme = Theme(LIGHT) if theme is None else theme
         self.style = self.theme.resolve('window', WindowStyle)
         self.root = root
-        self.dispatcher = EventDispatcher()
+        self.dispatcher = EventDispatcher(
+            clipboard_get=sdl3.SDL_GetClipboardText,
+            clipboard_set=sdl3.SDL_SetClipboardText,
+        )
         self._root_parent = RootWidget()
         self._root_parent._adopt(root)
         root.set_theme(self.theme)
@@ -84,6 +87,7 @@ class Window:
         if resizable:
             flags |= sdl3.SDL_WINDOW_RESIZABLE
         self._window = sdl3.SDL_CreateWindow(title, window_width, window_height, flags)
+        self.dispatcher.focus_changed = self._focus_changed
         self._owned: set[Window] = set()
         self._owner = owner
         if owner is not None:
@@ -269,6 +273,12 @@ class Window:
 
     def handle_event(self, event: Any) -> bool:
         return False
+
+    def _focus_changed(self, widget: Widget | None) -> None:
+        if widget is not None and getattr(widget, 'accepts_text_input', False):
+            sdl3.SDL_StartTextInput(self._window)
+        else:
+            sdl3.SDL_StopTextInput(self._window)
 
     def close(self) -> None:
         if self.closed:

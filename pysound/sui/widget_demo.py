@@ -10,6 +10,7 @@ from .widgets.grid import Cell, HStack, VStack
 from .widgets.knob import Knob
 from .widgets.segmented import SegmentedSelector
 from .widgets.slider import Slider
+from .widgets.text_entry import TextEntry
 from .widgets.waveform import Waveform
 
 
@@ -48,6 +49,7 @@ def make_widget_panel() -> Panel:
     )
     waveform = Waveform(preview_samples(), size=(400, 100))
     status = Label(status_text(), size=400)
+    text_entry = TextEntry('Edit me')
 
     def reset(_: Button) -> None:
         level.value, offset.value, cycles.value, shape.selected = 0.6, 0, 3, 0
@@ -63,6 +65,7 @@ def make_widget_panel() -> Panel:
     content = Frame(
         VStack(
             controls,
+            VStack(Label('Text entry'), text_entry, gap=4),
             waveform,
             status,
             Cell(Button('Reset', action=reset), align=Align.START),

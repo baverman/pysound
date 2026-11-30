@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum, Flag, auto
+from enum import Enum, Flag, IntEnum, IntFlag, auto
 from typing import Any, cast
 
 
@@ -26,6 +27,25 @@ class EventMask(Flag):
     HOVER = auto()
     POINTER_MOVE = auto()
 
+
+
+class Key(IntEnum):
+    BACKSPACE = 0x08
+    RETURN = 0x0D
+    ESCAPE = 0x1B
+    DELETE = 0x7F
+    HOME = 0x4000004A
+    END = 0x4000004D
+    RIGHT = 0x4000004F
+    LEFT = 0x40000050
+
+
+class Modifier(IntFlag):
+    NONE = 0
+    SHIFT = 0x0003
+    CTRL = 0x00C0
+    ALT = 0x0300
+    GUI = 0x0C00
 
 class Event:
     dispatcher: EventDispatcher
@@ -99,14 +119,50 @@ class WindowEvent(Event):
 class EventDispatcher:
     """Route window events through a retained widget tree."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        focus_changed: Callable[[Any | None], None] | None = None,
+        clipboard_get: Callable[[], str] | None = None,
+        clipboard_set: Callable[[str], None] | None = None,
+    ) -> None:
         self.hovered: Any | None = None
-        self.focused: Any | None = None
+        self._focused: Any | None = None
         self.captured: Any | None = None
         self.pressed_buttons: set[int] = set()
         self.pressed_keys: set[int] = set()
         self.pointer_x = 0.0
         self.pointer_y = 0.0
+        self.focus_changed = focus_changed
+        self._clipboard = ''
+        self._clipboard_get = clipboard_get
+        self._clipboard_set = clipboard_set
+
+    @property
+    def focused(self) -> Any | None:
+        return self._focused
+
+    @focused.setter
+    def focused(self, value: Any | None) -> None:
+        if value is self._focused:
+            return
+        previous = self._focused
+        self._focused = value
+        if previous is not None:
+            self._deliver(previous, WindowEvent(EventType.FOCUS_LOST), bubble=False)
+        if value is not None:
+            self._deliver(value, WindowEvent(EventType.FOCUS_GAINED), bubble=False)
+        if self.focus_changed is not None:
+            self.focus_changed(value)
+
+    def get_clipboard_text(self) -> str:
+        return self._clipboard_get() if self._clipboard_get is not None else self._clipboard
+
+    def set_clipboard_text(self, text: str) -> None:
+        if self._clipboard_set is not None:
+            self._clipboard_set(text)
+        else:
+            self._clipboard = text
 
     def dispatch(self, root: Any, event: Event) -> bool:
         if isinstance(event, PointerEvent):
@@ -178,9 +234,9 @@ class EventDispatcher:
 
     def _dispatch_window(self, root: Any, event: WindowEvent) -> bool:
         if event.type is EventType.FOCUS_LOST:
-            handled = self._deliver(self.focused, event) if self.focused is not None else False
-            self.pointer_leave()
+            handled = self.focused is not None
             self.focused = None
+            self.pointer_leave()
             self.captured = None
             self.pressed_buttons.clear()
             self.pressed_keys.clear()

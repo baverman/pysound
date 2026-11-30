@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 import cairo
 import pytest
 
@@ -7,14 +9,23 @@ from pysound.sui import (
     Align,
     Application,
     Frame,
+    Key,
     Knob,
     Label,
+    Modifier,
     Panel,
     Rect,
     SegmentedSelector,
     Slider,
+    TextEntry,
 )
-from pysound.sui.events import EventDispatcher, EventType, PointerEvent
+from pysound.sui.events import (
+    EventDispatcher,
+    EventType,
+    KeyEvent,
+    PointerEvent,
+    TextInputEvent,
+)
 from pysound.sui.styles import LIGHT
 from pysound.sui.theme import Theme, hex_color
 from pysound.sui.widget_demo import make_widget_panel
@@ -55,6 +66,72 @@ def test_frame_label_adds_internal_title_row() -> None:
     assert labeled.size[1] > plain.size[1]
     assert children[1].bounds.y > children[0].bounds.y
     assert (children[1].bounds.width, children[1].bounds.height) == children[0].size
+
+
+def _focused_entry(text: str = '') -> tuple[TextEntry, EventDispatcher]:
+    entry = TextEntry(text)
+    RootWidget()._adopt(entry)
+    entry.set_theme(LIGHT_THEME)
+    entry.layout(Rect(0, 0, *entry.size))
+    dispatcher = EventDispatcher()
+    dispatcher.focused = entry
+    return entry, dispatcher
+
+
+def test_text_entry_inserts_moves_and_deletes_text() -> None:
+    entry, dispatcher = _focused_entry('12')
+
+    dispatcher.dispatch(entry, TextInputEvent(EventType.TEXT_INPUT, '3'))
+    assert entry.text == '123'
+
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, Key.LEFT))
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, Key.BACKSPACE))
+    assert entry.text == '13'
+    assert entry.caret == 1
+
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, Key.DELETE))
+    assert entry.text == '1'
+
+
+def test_text_entry_copy_cut_paste_and_select_all() -> None:
+    entry, dispatcher = _focused_entry('value')
+    command = Modifier.GUI if sys.platform == 'darwin' else Modifier.CTRL
+
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, ord('a'), int(command)))
+    assert entry.selection == (0, 5)
+
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, ord('c'), int(command)))
+    assert dispatcher.get_clipboard_text() == 'value'
+
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, ord('x'), int(command)))
+    assert entry.text == ''
+
+    dispatcher.set_clipboard_text('new\nvalue')
+    dispatcher.dispatch(entry, KeyEvent(EventType.KEY_DOWN, ord('v'), int(command)))
+    assert entry.text == 'new value'
+
+
+def test_text_entry_pointer_drag_selects_text() -> None:
+    entry = TextEntry('value')
+    RootWidget()._adopt(entry)
+    entry.set_theme(LIGHT_THEME)
+    entry.layout(Rect(0, 0, *entry.size))
+    dispatcher = EventDispatcher()
+    y = entry.bounds.height / 2
+
+    dispatcher.dispatch(entry, PointerEvent(EventType.POINTER_DOWN, 0, y, 0, y, 1))
+    dispatcher.dispatch(
+        entry,
+        PointerEvent(EventType.POINTER_MOVE, entry.bounds.width, y, entry.bounds.width, y),
+    )
+    dispatcher.dispatch(
+        entry,
+        PointerEvent(EventType.POINTER_UP, entry.bounds.width, y, entry.bounds.width, y, 1),
+    )
+
+    assert dispatcher.focused is entry
+    assert entry.selection == (0, len(entry.text))
+    assert dispatcher.captured is None
 
 
 def test_panel_centers_content_in_assigned_bounds() -> None:

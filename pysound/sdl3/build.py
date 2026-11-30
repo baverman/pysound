@@ -170,6 +170,8 @@ ffibuilder.cdef(
     _Bool SDL_SetWindowSize(SDL_Window *window, int w, int h);
     _Bool SDL_SetWindowParent(SDL_Window *window, SDL_Window *parent);
     _Bool SDL_GetWindowBordersSize(SDL_Window *window, int *top, int *left, int *bottom, int *right);
+    _Bool SDL_StartTextInput(SDL_Window *window);
+    _Bool SDL_StopTextInput(SDL_Window *window);
 
     SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, const char *name);
     void SDL_DestroyRenderer(SDL_Renderer *renderer);
@@ -208,6 +210,10 @@ ffibuilder.cdef(
     _Bool SDL_WaitEvent(SDL_Event *event);
     _Bool SDL_WaitEventTimeout(SDL_Event *event, Sint32 timeoutMS);
     _Bool SDL_PushEvent(SDL_Event *event);
+
+    _Bool SDL_SetClipboardText(const char *text);
+    char *SDL_GetClipboardText(void);
+    void SDL_free(void *mem);
     """
 )
 

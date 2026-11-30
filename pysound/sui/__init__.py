@@ -1,4 +1,13 @@
-from .events import EventMask, EventType, KeyEvent, PointerEvent, TextInputEvent, WindowEvent
+from .events import (
+    EventMask,
+    EventType,
+    Key,
+    KeyEvent,
+    Modifier,
+    PointerEvent,
+    TextInputEvent,
+    WindowEvent,
+)
 from .font import Font, FontStyle
 from .host import Application, ScheduledCall, Window
 from .layout import Align, AlignDef
@@ -11,6 +20,7 @@ from .styles import (
     KnobStyle,
     LabelStyle,
     SliderStyle,
+    TextEntryStyle,
     TextStyle,
     WindowStyle,
 )
@@ -22,6 +32,7 @@ from .widgets.grid import Cell, Grid, HStack, VStack
 from .widgets.knob import Knob
 from .widgets.segmented import SegmentedSelector
 from .widgets.slider import Slider
+from .widgets.text_entry import TextEntry
 from .widgets.waveform import Waveform
 
 __all__ = [
@@ -43,11 +54,13 @@ __all__ = [
     'FrameStyle',
     'Grid',
     'HStack',
+    'Key',
     'KeyEvent',
     'Knob',
     'KnobStyle',
     'Label',
     'LabelStyle',
+    'Modifier',
     'Padding',
     'Panel',
     'PointerEvent',
@@ -58,6 +71,8 @@ __all__ = [
     'Size',
     'Slider',
     'SliderStyle',
+    'TextEntry',
+    'TextEntryStyle',
     'TextInputEvent',
     'TextStyle',
     'Theme',

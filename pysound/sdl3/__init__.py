@@ -125,6 +125,27 @@ def SDL_GetWindowBordersSize(window: SDL_Window) -> tuple[int, int, int, int]:
     return int(top[0]), int(left[0]), int(bottom[0]), int(right[0])
 
 
+def SDL_StartTextInput(window: SDL_Window) -> None:
+    _require(_lib.SDL_StartTextInput(window))
+
+
+def SDL_StopTextInput(window: SDL_Window) -> None:
+    _require(_lib.SDL_StopTextInput(window))
+
+
+def SDL_SetClipboardText(text: str | bytes) -> None:
+    _require(_lib.SDL_SetClipboardText(_bytes(text)))
+
+
+def SDL_GetClipboardText() -> str:
+    value = _lib.SDL_GetClipboardText()
+    _require(value)
+    try:
+        return str(ffi.string(value).decode('utf-8'))
+    finally:
+        _lib.SDL_free(value)
+
+
 def SDL_CreateRenderer(window: SDL_Window, name: str | bytes | None = None) -> SDL_Renderer:
     renderer = _lib.SDL_CreateRenderer(window, ffi.NULL if name is None else _bytes(name))
     _require(renderer)
