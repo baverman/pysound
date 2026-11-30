@@ -12,6 +12,7 @@ from .controls import _FIELD_METADATA_KEY, FieldConfig, FieldInfo, Group, Knob, 
 from .widgets import (
     Container,
     Control,
+    DEFAULT_GAP,
     Panel,
     build_container,
     build_control,
@@ -65,7 +66,7 @@ class App[T]:
         if self.root is not None:
             return self
         target = parent if parent is not None else self.parent
-        root: Grid = VStack(style={'padding': self.padding})
+        root: Grid = VStack(gap=DEFAULT_GAP, style={'padding': self.padding})
         self.root = root
         self._build_dataclass(self.description, root, ())
         if self._state is not None:
@@ -164,6 +165,7 @@ class App[T]:
                     options['label'] = None
                     options['padding'] = 0
                     options['border_width'] = 0
+                    options['bg'] = '#00000000'
                 else:
                     options.setdefault('label', info.label)
                 container = build_container(

@@ -25,7 +25,8 @@ from .controls import (
 )
 
 ChangeCallback = Callable[[float], None]
-
+DEFAULT_GAP = 8.0
+_CONTROL_GAP = 4.0
 
 @dataclass
 class Control:
@@ -79,7 +80,7 @@ def build_container(
 
 
 def new_row(parent: Grid) -> Grid:
-    row = HStack()
+    row = HStack(gap=DEFAULT_GAP)
     parent.append(Cell(row, align=Align.STRETCH))
     return row
 
@@ -98,7 +99,8 @@ def pack(
     """
 
     del padding
-    parent.append(Cell(widget, align=Align.STRETCH) if expand else Cell(widget))
+    alignment = (Align.STRETCH, Align.STRETCH) if expand else None
+    parent.append(Cell(widget, align=alignment))
 
 
 def _build_slider(
@@ -126,7 +128,7 @@ def _build_slider(
     def set_value(value: float) -> None:
         slider.value = _control_from_value(value, minimum, maximum, config.map)
 
-    content = VStack(Label(info.label), slider)
+    content = _labeled_control(info.label, slider)
     return Control(content, set_value)
 
 
@@ -143,7 +145,7 @@ def _build_radio(info: FieldInfo, command: ChangeCallback) -> Control:
     def set_value(value: float) -> None:
         selector.selected = int(value)
 
-    content = VStack(Label(info.label), selector)
+    content = _labeled_control(info.label, selector)
     return Control(content, set_value)
 
 
@@ -166,8 +168,16 @@ def _build_knob(info: FieldInfo, command: ChangeCallback) -> Control:
     def set_value(value: float) -> None:
         knob.value = _control_from_value(value, minimum, maximum, config.map)
 
-    content = VStack(Label(info.label), knob)
+    content = _labeled_control(info.label, knob)
     return Control(content, set_value)
+
+
+def _labeled_control(label: str, widget: Widget) -> Grid:
+    return VStack(
+        Cell(Label(label), align=Align.CENTER),
+        Cell(widget, align=Align.CENTER),
+        gap=_CONTROL_GAP,
+    )
 
 
 class Panel:
@@ -181,8 +191,9 @@ class Panel:
         label: str | None = None,
         orientation: str = 'horizontal',
         padding: float | tuple[float, ...] | None = None,
-        gap: float = 0.0,
+        gap: float = DEFAULT_GAP,
         border_width: float | None = None,
+        bg: Any | None = None,
         **kwargs: Any,
     ) -> Container:
         del parent
@@ -194,6 +205,8 @@ class Panel:
             style['padding'] = padding
         if border_width is not None:
             style['border'] = {'width': border_width}
+        if bg is not None:
+            style['bg'] = bg
         content: Grid = (
             HStack(gap=gap) if orientation == 'horizontal' else VStack(gap=gap)
         )
@@ -208,6 +221,7 @@ def _format_path(path: tuple[str, ...]) -> str:
 __all__ = [
     'Container',
     'Control',
+    'DEFAULT_GAP',
     'Panel',
     'build_container',
     'build_control',

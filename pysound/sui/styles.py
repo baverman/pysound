@@ -45,6 +45,7 @@ class WindowStyle:
 @dataclass(frozen=True)
 class FrameStyle(BoxStyle):
     content: TextStyle
+    gap: float
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ LIGHT: dict[str, StyleOverrides] = {
     'root': {
         'color_accent': '#3b8ed0',
         'color_content': '#1a1a1a',
-        'color_light_text': '#dce4ee',
+        'color_light_text': '#e9f1fb',
         'color_base': '#ebebeb',
         'color_base_1': '#939ba2',
         'color_surface': '#dbdbdb',
@@ -109,6 +110,7 @@ LIGHT: dict[str, StyleOverrides] = {
     'frame': {
         'extends': ['body'],
         'padding': 12,
+        'gap': 4,
         'bg': {'ref': 'color_surface'},
         'border': {'radius': 6, 'width': 1, 'color': {'ref': 'color_border'}},
     },

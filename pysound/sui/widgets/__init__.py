@@ -399,45 +399,26 @@ class Button(Widget):
         return self.style
 
 
-def draw_box(
-    context: cairo.Context[Any],
-    style: BoxStyle,
-    bounds: Rect,
-    *,
-    border_top: float | None = None,
-    border_gap: tuple[float, float] | None = None,
-) -> None:
+def draw_box(context: cairo.Context[Any], style: BoxStyle, bounds: Rect) -> None:
     if bounds.width <= 0 or bounds.height <= 0:
         return
     border = style.border
     stroke = max(0.0, border.width)
     inset = stroke / 2
-    top = bounds.y + inset if border_top is None else border_top
-    bottom = bounds.y + bounds.height - inset
     _rounded_rectangle(
         context,
         bounds.x + inset,
-        top,
+        bounds.y + inset,
         max(0.0, bounds.width - stroke),
-        max(0.0, bottom - top),
+        max(0.0, bounds.height - stroke),
         border.radius,
     )
     context.set_source_rgba(*style.bg)
     if stroke:
         context.fill_preserve()
-        context.save()
-        if border_gap is not None:
-            path = context.copy_path()
-            context.new_path()
-            context.rectangle(bounds.x, bounds.y, bounds.width, bounds.height)
-            context.rectangle(border_gap[0], top - inset, border_gap[1] - border_gap[0], stroke)
-            context.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
-            context.clip()
-            context.append_path(path)
         context.set_source_rgba(*border.color)
         context.set_line_width(stroke)
         context.stroke()
-        context.restore()
     else:
         context.fill()
 

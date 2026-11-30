@@ -34,43 +34,46 @@ class Frame(Panel):
         )
 
     @property
-    def _content_top(self) -> float:
-        return max(
-            self.style.padding.top,
-            self.style.border.width,
-            math.ceil(self.style.content.font.line_height()) + 4,
-        )
+    def _label_height(self) -> float:
+        if not self._label:
+            return 0.0
+        return math.ceil(self.style.content.font.line_height())
+
+    @property
+    def _panel_top(self) -> float:
+        if not self._label:
+            return 0.0
+        return self._label_height + self.style.gap
 
     def content_size(self) -> Size:
         width, height = self._content.size
-        return width, height + self._content_top - self.style.padding.top
+        if self._label:
+            padding = self.style.padding
+            label_width = self.style.content.font.text_width(self._label)
+            width = max(width, label_width - padding.left - padding.right)
+        return width, height + self._panel_top
 
     def content_bounds(self) -> Rect:
         padding = self.style.padding
+        content_top = self._panel_top + padding.top
         return Rect(
             padding.left,
-            self._content_top,
+            content_top,
             max(0.0, self.bounds.width - padding.left - padding.right),
-            max(0.0, self.bounds.height - self._content_top - padding.bottom),
+            max(0.0, self.bounds.height - content_top - padding.bottom),
         )
 
     def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
-        font = self.style.content.font
-        line_height = font.line_height()
-        label_x = self.style.padding.left + 4
-        label_width = font.text_width(self._label)
-        border_top = max(self.style.border.width / 2, line_height / 2)
-        gap = (self.style.padding.left, label_x + label_width + 4) if self._label else None
+        panel_top = self._panel_top
         draw_box(
             context,
             self.style,
-            Rect(0, 0, self.bounds.width, self.bounds.height),
-            border_top=border_top,
-            border_gap=gap,
+            Rect(0, panel_top, self.bounds.width, max(0.0, self.bounds.height - panel_top)),
         )
         if self._label:
+            font = self.style.content.font
             font.apply(context)
             context.set_source_rgba(*self.style.content.color)
-            context.move_to(label_x, font.baseline(line_height))
+            context.move_to(0, font.baseline(self._label_height))
             context.show_text(self._label)
         self._draw_children(context, damage)

@@ -43,7 +43,7 @@ def test_frame_wraps_content_and_resolves_its_own_style() -> None:
     assert frame.size[0] > before[0]
 
 
-def test_frame_label_does_not_change_geometry() -> None:
+def test_frame_label_adds_internal_title_row() -> None:
     children = [Label('Content'), Label('Content')]
     plain = Frame(children[0])
     labeled = Frame(children[1], label='A label much wider than the frame')
@@ -51,8 +51,10 @@ def test_frame_label_does_not_change_geometry() -> None:
         frame.set_theme(LIGHT_THEME)
         frame.layout(Rect(0, 0, *frame.size))
 
-    assert plain.size == labeled.size
-    assert children[0].bounds == children[1].bounds
+    assert labeled.size[0] > plain.size[0]
+    assert labeled.size[1] > plain.size[1]
+    assert children[1].bounds.y > children[0].bounds.y
+    assert (children[1].bounds.width, children[1].bounds.height) == children[0].size
 
 
 def test_panel_centers_content_in_assigned_bounds() -> None:
