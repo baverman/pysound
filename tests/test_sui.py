@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 import cairo
 import pytest
 
@@ -18,6 +16,53 @@ from pysound.sui.widgets import Button, Label, RootWidget
 from pysound.sui.widgets.grid import Cell, Grid, HStack
 
 LIGHT_THEME = Theme(LIGHT)
+
+
+def _style_test_theme(*, content_color: str = '#123456') -> Theme:
+    return Theme(
+        {
+            'root': {
+                'color_content': content_color,
+                'color_secondary': '#654321',
+                'color_accent': '#2468ac',
+                'shade_hovered': 5,
+                'transform_hovered': [
+                    ['darker', {'ref': 'shade_hovered'}],
+                ],
+            },
+            'body': {
+                'bg': '#00000000',
+                'border': {'radius': 0, 'width': 0, 'color': '#00000000'},
+                'padding': 0,
+                'content': {
+                    'color': {'ref': 'color_content'},
+                    'font': {'family': 'monospace', 'size': 12, 'weight': 400},
+                },
+            },
+            'label': {'extends': ['body']},
+            'button': {
+                'extends': ['body'],
+                'bg': {'ref': 'color_accent'},
+                'border': {
+                    'radius': 2,
+                    'width': 1,
+                    'color': {'ref': 'bg', 'pipe': [['darker', 3]]},
+                },
+            },
+            'button:hovered': {
+                'extends': ['button'],
+                'bg': {
+                    'ref': 'color_accent',
+                    'pipe': [{'ref': 'transform_hovered'}],
+                },
+            },
+            'button:pressed': {'extends': ['button']},
+            'button:disabled': {'extends': ['button']},
+        }
+    )
+
+
+STYLE_TEST_THEME = _style_test_theme()
 
 
 def test_label_size_is_cached_until_text_changes() -> None:
@@ -655,36 +700,55 @@ def test_local_style_override_resolves_to_concrete_color() -> None:
     default = Label('default')
     overridden = Label('overridden', style={'content': {'color': {'ref': 'color_secondary'}}})
 
-    default.set_theme(LIGHT_THEME)
-    overridden.set_theme(LIGHT_THEME)
+    default.set_theme(STYLE_TEST_THEME)
+    overridden.set_theme(STYLE_TEST_THEME)
 
-    assert default.style.content.color == hex_color('#1a1a1a')
-    assert overridden.style.content.color == hex_color('#979da2')
+    assert default.style.content.color == hex_color('#123456')
+    assert overridden.style.content.color == hex_color('#654321')
 
 
 def test_set_theme_replaces_theme_throughout_the_subtree() -> None:
-    root_style = dict(LIGHT_THEME.styles['root'], color_content='#7f1d1d')
-    theme = replace(LIGHT_THEME, styles=dict(LIGHT_THEME.styles, root=root_style))
+    alternate_theme = _style_test_theme(content_color='#7f1d1d')
     label = Label('themed')
     row = HStack(label)
     root = HStack(row)
 
-    row.set_theme(theme)
+    row.set_theme(alternate_theme)
     assert label.style.content.color == hex_color('#7f1d1d')
 
-    root.set_theme(LIGHT_THEME)
-    assert row.theme is LIGHT_THEME
-    assert label.theme is LIGHT_THEME
-    assert label.style.content.color == hex_color('#1a1a1a')
+    root.set_theme(STYLE_TEST_THEME)
+    assert row.theme is STYLE_TEST_THEME
+    assert label.theme is STYLE_TEST_THEME
+    assert label.style.content.color == hex_color('#123456')
 
 
 def test_button_state_inherits_and_overrides_style() -> None:
     button = Button('Press', style={'border': {'radius': 8}, 'content': {'font': {'size': 18}}})
-    button.set_theme(LIGHT_THEME)
+    button.set_theme(STYLE_TEST_THEME)
 
-    assert button.style.bg == hex_color('#3b8ed0')
+    assert button.style.bg == hex_color('#2468ac')
     assert button.hovered_style.bg == shift_lightness(button.style.bg, -0.05)
     assert button.hovered_style.border.color == shift_lightness(button.hovered_style.bg, -0.03)
     assert button.hovered_style.border.radius == 8
     assert button.hovered_style.content.font is button.style.content.font
     assert button.style.content.font.size == 18
+
+
+
+def test_pipe_composes_referenced_transform_with_local_operations() -> None:
+    styles = dict(STYLE_TEST_THEME.styles)
+    styles['button:hovered'] = {
+        'extends': ['button'],
+        'bg': {
+            'ref': 'color_accent',
+            'pipe': [
+                {'ref': 'transform_hovered'},
+                ['lighter', 2],
+            ],
+        },
+    }
+    button = Button('Press')
+    button.set_theme(Theme(styles))
+
+    darker = shift_lightness(button.style.bg, -0.05)
+    assert button.hovered_style.bg == shift_lightness(darker, 0.02)

@@ -35,14 +35,17 @@ LIGHT_THEME = Theme(LIGHT)
 
 
 def test_frame_wraps_content_and_resolves_its_own_style() -> None:
+    theme = Theme(
+        dict(LIGHT, root=dict(LIGHT['root'], color_accent='#2468ac'))
+    )
     child = Label('Content', size=(None, 20))
     frame = Frame(child, style={'padding': 5, 'bg': {'ref': 'color_accent'}})
     RootWidget()._adopt(frame)
-    frame.set_theme(LIGHT_THEME)
+    frame.set_theme(theme)
     before = frame.size
 
     assert tuple(frame.iter_children()) == (child,)
-    assert frame.style.bg == hex_color('#3b8ed0')
+    assert frame.style.bg == hex_color('#2468ac')
     assert before[0] == child.size[0] + 10
     frame.layout(Rect(0, 0, 120, 60))
     assert child.bounds.x == 5

@@ -15,7 +15,7 @@ type StyleOverrides = Mapping[str, object]
 
 class StyleRef(TypedDict):
     ref: str
-    pipe: NotRequired[list[Sequence[object]]]
+    pipe: NotRequired[list[Sequence[object] | StyleRef]]
 
 
 @dataclass(frozen=True)
@@ -121,10 +121,25 @@ def _evaluate(declaration: StyleOverrides) -> dict[str, object]:
         active.remove(name)
         return resolved[name]
 
+    def evaluate_pipe(value: object) -> list[Sequence[object]]:
+        operations: list[Sequence[object]] = []
+
+        def append(fragment: object) -> None:
+            if not isinstance(fragment, Sequence) or isinstance(fragment, (str, bytes)):
+                raise ValueError('style pipe reference must resolve to a sequence')
+            if fragment and isinstance(fragment[0], str):
+                operations.append(fragment)
+                return
+            for item in fragment:
+                append(item)
+
+        append(evaluate(value))
+        return operations
+
     def evaluate(value: object) -> object:
         if _is_style_ref(value):
             result = lookup(value['ref'])
-            for operation, *args in value.get('pipe', []):
+            for operation, *args in evaluate_pipe(value.get('pipe', [])):
                 result = _PIPE_OPERATIONS[operation](result, *args)
             return result
         if isinstance(value, Mapping):

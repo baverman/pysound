@@ -103,6 +103,10 @@ LIGHT: dict[str, StyleOverrides] = {
         'color_gray': '#666666',
         'color_secondary': '#979da2',
         'color_secondary_light': '#b3b3b3',
+        'radius_1': 4,
+        'radius_2': 6,
+        'transform_hovered': ['darker', 5],
+        'transform_pressed': ['darker', 10],
     },
     'body': {
         'bg': '#00000000',
@@ -120,7 +124,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'width': 160,
         'padding': [6, 8],
         'bg': '#ffffff',
-        'border': {'radius': 4, 'width': 1, 'color': {'ref': 'color_border'}},
+        'border': {'radius': {'ref': 'radius_1'}, 'width': 1, 'color': {'ref': 'color_border'}},
         'selection': '#3b8ed066',
         'caret': {'ref': 'color_content'},
     },
@@ -133,14 +137,18 @@ LIGHT: dict[str, StyleOverrides] = {
         'padding': 12,
         'gap': 4,
         'bg': {'ref': 'color_surface'},
-        'border': {'radius': 6, 'width': 1, 'color': {'ref': 'bg', 'pipe': [['darker', 10]]}},
+        'border': {
+            'radius': {'ref': 'radius_2'},
+            'width': 1,
+            'color': {'ref': 'bg', 'pipe': [['darker', 10]]},
+        },
     },
     'button': {
         'extends': ['body'],
         'padding': [7, 12],
         'bg': {'ref': 'color_accent'},
         'border': {
-            'radius': 5,
+            'radius': {'ref': 'radius_1'},
             'width': 1,
             'color': {'ref': 'bg', 'pipe': [['darker', 3]]},
         },
@@ -148,11 +156,11 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'button:hovered': {
         'extends': ['button'],
-        'bg': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
+        'bg': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_hovered'}]},
     },
     'button:pressed': {
         'extends': ['button'],
-        'bg': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
+        'bg': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_pressed'}]},
     },
     'button:disabled': {
         'extends': ['button'],
@@ -170,11 +178,11 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'slider:hovered': {
         'extends': ['slider'],
-        'indicator': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
+        'indicator': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_hovered'}]},
     },
     'slider:pressed': {
         'extends': ['slider'],
-        'indicator': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
+        'indicator': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_pressed'}]},
     },
     'slider:disabled': {'extends': ['slider']},
     'knob': {
@@ -187,11 +195,11 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'knob:hovered': {
         'extends': ['knob'],
-        'fill': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
+        'fill': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_hovered'}]},
     },
     'knob:pressed': {
         'extends': ['knob'],
-        'fill': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
+        'fill': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_pressed'}]},
     },
     'knob:disabled': {
         'extends': ['knob'],
@@ -203,13 +211,13 @@ LIGHT: dict[str, StyleOverrides] = {
         'padding': 3,
         'gap': 3,
         'bg': {'ref': 'color_secondary'},
-        'border': {'radius': 6, 'width': 0, 'color': {'ref': 'bg'}},
+        'border': {'radius': {'ref': 'radius_2'}, 'width': 0, 'color': {'ref': 'bg'}},
     },
     'segment': {
         'extends': ['body'],
-        'padding': [7, 12],
+        'padding': [5, 12],
         'bg': '#00000000',
-        'border': {'radius': 4, 'width': 0, 'color': {'ref': 'bg'}},
+        'border': {'radius': {'ref': 'radius_1'}, 'width': 0, 'color': {'ref': 'bg'}},
         'content': {'color': {'ref': 'color_light_text'}},
     },
     'segment:hovered': {
@@ -227,11 +235,11 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'segment:selected:hovered': {
         'extends': ['segment:selected'],
-        'bg': {'ref': 'color_accent', 'pipe': [['darker', 5]]},
+        'bg': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_hovered'}]},
     },
     'segment:selected:pressed': {
         'extends': ['segment:selected'],
-        'bg': {'ref': 'color_accent', 'pipe': [['darker', 10]]},
+        'bg': {'ref': 'color_accent', 'pipe': [{'ref': 'transform_pressed'}]},
     },
     'segment:selected:disabled': {
         'extends': ['segment:selected'],
