@@ -107,6 +107,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'radius_2': 6,
         'transform_hovered': ['darker', 5],
         'transform_pressed': ['darker', 10],
+        'button_border': {'ref': 'bg', 'pipe': [['darker', 3]]},
     },
     'body': {
         'bg': '#00000000',
@@ -150,7 +151,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'border': {
             'radius': {'ref': 'radius_1'},
             'width': 1,
-            'color': {'ref': 'bg', 'pipe': [['darker', 3]]},
+            'color': {'ref': 'button_border'},
         },
         'content': {'color': {'ref': 'color_light_text'}},
     },
@@ -217,7 +218,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'extends': ['body'],
         'padding': [5, 12],
         'bg': '#00000000',
-        'border': {'radius': {'ref': 'radius_1'}, 'width': 0, 'color': {'ref': 'bg'}},
+        'border': {'radius': {'ref': 'radius_1'}, 'width': 1, 'color': {'ref': 'button_border'}},
         'content': {'color': {'ref': 'color_light_text'}},
     },
     'segment:hovered': {
