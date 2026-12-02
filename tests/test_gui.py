@@ -5,8 +5,11 @@ from dataclasses import field as dataclass_field
 
 import pytest
 
+from pysound import sdl3
 from pysound.gui.app import App
 from pysound.gui.controls import Scale, VScale, field
+from pysound.keys import Scancode
+from pysound.sdl3 import ffi
 from pysound.sui.widgets.grid import Grid
 from pysound.sui.widgets.knob import Knob
 from pysound.sui.widgets.segmented import SegmentedSelector
@@ -114,4 +117,41 @@ def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
         assert knob.value == 0.25
     finally:
         assert app.application is not None
+        app.application.close()
+
+
+def test_app_updates_keyboard_state_from_sdl_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    state = Controls()
+    app = App(Controls, title='keyboard test')
+    app.bind(state)
+    app.build()
+    try:
+        assert vars(state)['keys'] == ()
+        assert app.application is not None
+        assert app.window is not None
+        event = ffi.new('SDL_Event *')
+        event.key.type = sdl3.SDL_EVENT_KEY_DOWN
+        event.key.windowID = app.window.window_id
+        event.key.scancode = int(Scancode.Z)
+        event.key.key = ord('z')
+
+        app.application._process_event(event)
+
+        assert vars(state)['keys'] == (Scancode.Z,)
+
+        event.window.type = sdl3.SDL_EVENT_WINDOW_FOCUS_LOST
+        event.window.windowID = app.window.window_id
+        app.application._process_event(event)
+
+        assert vars(state)['keys'] == (Scancode.Z,)
+
+        event.key.type = sdl3.SDL_EVENT_KEY_UP
+        event.key.windowID = app.window.window_id
+        event.key.scancode = int(Scancode.Z)
+        event.key.key = ord('z')
+        app.application._process_event(event)
+
+        assert vars(state)['keys'] == ()
+    finally:
         app.application.close()

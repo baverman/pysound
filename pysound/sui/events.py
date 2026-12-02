@@ -101,6 +101,7 @@ class KeyEvent(Event):
     key: int
     modifiers: int = 0
     repeat: bool = False
+    scancode: int = 0
 
 
 @dataclass

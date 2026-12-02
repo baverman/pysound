@@ -195,7 +195,7 @@ class mono:
 
     def note_on(self, _channel, mnote, volume):
         if self.mnote is not None:
-            self.stack.append((self.mnote, volume))
+            self.stack.append((self.mnote, self.params.volume))
         self.mnote = mnote
         self.params.mnote = mnote
         self.params.freq = mtof(mnote)
@@ -204,10 +204,13 @@ class mono:
             self.params.env.trigger()
 
     def remove(self, _channel, mnote):
+        if mnote != self.mnote:
+            self.stack = [(note, volume) for note, volume in self.stack if note != mnote]
+            return
         if self.stack:
             self.mnote, volume = self.stack.pop()
             self.params.freq = mtof(self.mnote)
-            self.params.mnote = mnote
+            self.params.mnote = self.mnote
             self.params.volume = volume
             if self.retrigger:
                 self.params.env.trigger()

@@ -5,22 +5,21 @@ from dataclasses import MISSING, Field, fields, is_dataclass
 from typing import Any, cast, get_type_hints
 
 from ..sui import Application, Window
+from ..sui.events import EventType, KeyEvent
 from ..sui.layout import Align
 from ..sui.widgets import Widget
 from ..sui.widgets.grid import Cell, Grid, VStack
 from .controls import _FIELD_METADATA_KEY, FieldConfig, FieldInfo, Group, Knob, Radio
 from .widgets import (
+    DEFAULT_GAP,
     Container,
     Control,
-    DEFAULT_GAP,
     Panel,
     build_container,
     build_control,
     new_row,
     pack,
 )
-
-_KEYBOARD_INTERVAL = 1 / 60
 
 
 class App[T]:
@@ -48,7 +47,8 @@ class App[T]:
         self._groups: dict[int, Container] = {}
         self._state: T | None = None
         self._syncing = False
-        self._keyboard: Any | None = None
+        self._keyboard_started = False
+        self._pressed_keys: set[int] = set()
 
     @property
     def state(self) -> T | None:
@@ -116,20 +116,27 @@ class App[T]:
         return self.application
 
     def _start_keyboard(self) -> None:
-        """Keep the hidden ``keys`` field in sync with the keyboard."""
+        """Keep the bound state in sync with SDL keyboard events."""
 
-        if self._keyboard is not None or self.application is None:
+        if self.window is None:
             return
-        if 'keys' not in get_type_hints(self.description):
-            return
+        if not self._keyboard_started:
+            self.window.add_key_listener(self._handle_key)
+            self._keyboard_started = True
+        self._sync_keyboard()
 
-        from .. import keys
+    def _handle_key(self, event: KeyEvent) -> None:
+        before = len(self._pressed_keys)
+        if event.type is EventType.KEY_DOWN:
+            self._pressed_keys.add(event.scancode)
+        else:
+            self._pressed_keys.discard(event.scancode)
+        if len(self._pressed_keys) != before:
+            self._sync_keyboard()
 
-        def refresh() -> None:
-            if self._state is not None:
-                cast(Any, self._state).keys = keys.keyboard_state()
-
-        self._keyboard = self.application.call_every(_KEYBOARD_INTERVAL, refresh)
+    def _sync_keyboard(self) -> None:
+        if self._state is not None:
+            cast(Any, self._state).keys = tuple(sorted(self._pressed_keys))
 
     def _build_dataclass(
         self,

@@ -71,6 +71,7 @@ class Window:
             clipboard_get=sdl3.SDL_GetClipboardText,
             clipboard_set=sdl3.SDL_SetClipboardText,
         )
+        self._key_listeners: list[Callable[[KeyEvent], None]] = []
         self._root_parent = RootWidget()
         self._root_parent._adopt(root)
         root.set_theme(self.theme)
@@ -270,6 +271,16 @@ class Window:
         self.render()
         sdl3.SDL_ShowWindow(self._window)
         self.shown = True
+
+    def add_key_listener(self, listener: Callable[[KeyEvent], None]) -> None:
+        self._key_listeners.append(listener)
+
+    def remove_key_listener(self, listener: Callable[[KeyEvent], None]) -> None:
+        self._key_listeners.remove(listener)
+
+    def _notify_key(self, event: KeyEvent) -> None:
+        for listener in tuple(self._key_listeners):
+            listener(event)
 
     def handle_event(self, event: Any) -> bool:
         return False
@@ -516,15 +527,15 @@ class Application:
             event_type = (
                 EventType.KEY_DOWN if event.type == sdl3.SDL_EVENT_KEY_DOWN else EventType.KEY_UP
             )
-            dispatcher.dispatch(
-                root,
-                KeyEvent(
-                    event_type,
-                    int(event.key.key),
-                    int(event.key.mod),
-                    bool(event.key.repeat),
-                ),
+            key_event = KeyEvent(
+                event_type,
+                int(event.key.key),
+                int(event.key.mod),
+                bool(event.key.repeat),
+                int(event.key.scancode),
             )
+            window._notify_key(key_event)
+            dispatcher.dispatch(root, key_event)
         elif event.type == sdl3.SDL_EVENT_TEXT_INPUT:
             text = ffi.string(event.text.text).decode('utf-8')
             dispatcher.dispatch(root, TextInputEvent(EventType.TEXT_INPUT, text))

@@ -1,36 +1,101 @@
-#python
-import numpy as np
-from ctypes import cdll, c_char, c_int, c_void_p, c_uint8, c_char_p, c_uint32
-
-x11 = cdll.LoadLibrary('libX11.so')
-x11.XOpenDisplay.restype = c_void_p
-
-x11.XQueryKeymap.argtypes = c_void_p, c_char * 32
-
-x11.XKeycodeToKeysym.argtypes = c_void_p, c_uint8, c_int
-x11.XKeycodeToKeysym.restype = c_uint32
-
-x11.XKeysymToString.argtypes = c_uint32,
-x11.XKeysymToString.restype = c_char_p
-
-_dpy = None
-_state = (c_char * 32)()
-
-_KEYNOTES1 = ['z', 's', 'x', 'd', 'c', 'v', 'g', 'b', 'h', 'n', 'j', 'm',
-             'comma', 'l', 'period', 'semicolon', 'slash', 'Shift_R', 'Return']
-_KEYNOTES2 = ['q', '2', 'w', '3', 'e', 'r', '5', 't', '6', 'y', '7', 'u',
-              'i', '9', 'o', '0', 'p', 'bracketleft', 'equal', 'bracketright', 'BackSpace', 'backslash']
-KEYNOTES = {it: i for i, it in enumerate(_KEYNOTES1)}
-KEYNOTES.update({it: i + 12 for i, it in enumerate(_KEYNOTES2)})
+from enum import IntEnum
 
 
-def keyboard_state():
-    global _dpy
-    if not _dpy:
-        _dpy = x11.XOpenDisplay(None)
+class Scancode(IntEnum):
+    """SDL scancodes used by the virtual piano."""
 
-    x11.XQueryKeymap(_dpy, _state)
-    s = np.frombuffer(_state[:32], np.uint8)
-    keys = np.nonzero(np.unpackbits(s, bitorder='little'))[0]
-    syms = [x11.XKeysymToString(x11.XKeycodeToKeysym(_dpy, it, 0)).decode() for it in keys]
-    return syms
+    A = 4
+    B = 5
+    C = 6
+    D = 7
+    E = 8
+    G = 10
+    H = 11
+    I = 12
+    J = 13
+    L = 15
+    M = 16
+    N = 17
+    O = 18
+    P = 19
+    Q = 20
+    R = 21
+    S = 22
+    T = 23
+    U = 24
+    V = 25
+    W = 26
+    X = 27
+    Y = 28
+    Z = 29
+    NUM_2 = 31
+    NUM_3 = 32
+    NUM_5 = 34
+    NUM_6 = 35
+    NUM_7 = 36
+    NUM_9 = 38
+    NUM_0 = 39
+    RETURN = 40
+    BACKSPACE = 42
+    EQUALS = 46
+    LEFT_BRACKET = 47
+    RIGHT_BRACKET = 48
+    BACKSLASH = 49
+    SEMICOLON = 51
+    COMMA = 54
+    PERIOD = 55
+    SLASH = 56
+    RIGHT_SHIFT = 229
+
+
+_LOWER_ROW = (
+    Scancode.Z,
+    Scancode.S,
+    Scancode.X,
+    Scancode.D,
+    Scancode.C,
+    Scancode.V,
+    Scancode.G,
+    Scancode.B,
+    Scancode.H,
+    Scancode.N,
+    Scancode.J,
+    Scancode.M,
+    Scancode.COMMA,
+    Scancode.L,
+    Scancode.PERIOD,
+    Scancode.SEMICOLON,
+    Scancode.SLASH,
+    Scancode.RIGHT_SHIFT,
+    Scancode.RETURN,
+)
+_UPPER_ROW = (
+    Scancode.Q,
+    Scancode.NUM_2,
+    Scancode.W,
+    Scancode.NUM_3,
+    Scancode.E,
+    Scancode.R,
+    Scancode.NUM_5,
+    Scancode.T,
+    Scancode.NUM_6,
+    Scancode.Y,
+    Scancode.NUM_7,
+    Scancode.U,
+    Scancode.I,
+    Scancode.NUM_9,
+    Scancode.O,
+    Scancode.NUM_0,
+    Scancode.P,
+    Scancode.LEFT_BRACKET,
+    Scancode.EQUALS,
+    Scancode.RIGHT_BRACKET,
+    Scancode.BACKSPACE,
+    Scancode.BACKSLASH,
+)
+
+KEYNOTES = {int(scancode): offset for offset, scancode in enumerate(_LOWER_ROW)}
+KEYNOTES.update({int(scancode): offset + 12 for offset, scancode in enumerate(_UPPER_ROW)})
+
+
+__all__ = ['KEYNOTES', 'Scancode']

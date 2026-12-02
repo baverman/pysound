@@ -11,3 +11,54 @@ def test_env_adsr_hold():
     env = core.env_adsr(stop=2)
     result = list(env(0, 0, 0, 0, 10))
     assert result[:11] == ([1] * 10 + [0])
+
+
+
+class _Envelope:
+    def __init__(self) -> None:
+        self.triggers = 0
+        self.stops: list[object] = []
+
+    def trigger(self) -> None:
+        self.triggers += 1
+
+    def stop(self, wait_decay: object = None) -> None:
+        self.stops.append(wait_decay)
+
+
+def _mono() -> tuple[core.mono, _Envelope]:
+    envelope = _Envelope()
+
+    def synth(_control: object, params: core.Voice):
+        params.env = envelope
+        return lambda: None
+
+    return core.mono(object(), synth), envelope
+
+
+def test_mono_releasing_background_note_keeps_current_note() -> None:
+    voice, envelope = _mono()
+    voice.note_on(0, 48, 0.25)
+    voice.note_on(0, 60, 0.75)
+
+    voice.note_off(0, 48)
+
+    assert voice.mnote == 60
+    assert voice.params.mnote == 60
+    assert voice.params.volume == 0.75
+    assert voice.stack == []
+    assert envelope.triggers == 2
+
+
+def test_mono_releasing_current_note_restores_previous_note() -> None:
+    voice, envelope = _mono()
+    voice.note_on(0, 48, 0.25)
+    voice.note_on(0, 60, 0.75)
+
+    voice.note_off(0, 60)
+
+    assert voice.mnote == 48
+    assert voice.params.mnote == 48
+    assert voice.params.freq == core.mtof(48)
+    assert voice.params.volume == 0.25
+    assert envelope.triggers == 3
