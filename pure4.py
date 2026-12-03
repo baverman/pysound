@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pure3 import mix
 from pysound import env_ahr, filters, fps, gui, mtof, phasor
 from pysound.gui import field, pow2
-from pysound.types import SampleStream
+from pysound.types import AnyStream, AudioStream, SampleStream
 
 
 @dataclass
@@ -61,7 +61,7 @@ def synth(ctl: Voice, f: float, note_vol: float) -> SampleStream:
         yield sig * amp * ctlv.vol * note_vol
 
 
-def gen(ctl: Controls) -> SampleStream:
+def gen(ctl: Controls) -> AudioStream:
     notes = itertools.cycle([10, 2, 9, 2, 7, 2, 5, 3, 2])
     notes_vol = itertools.cycle([1, 0.7, 1, 0.7, 1, 0.7, 1, 1, 1])
 
@@ -71,7 +71,7 @@ def gen(ctl: Controls) -> SampleStream:
     notes3 = itertools.cycle([0, 0, 0, 0, 0, 21, 22, 15, 14])
     notes3_vol = itertools.cycle([0, 0, 0, 0, 0, 1, 1, 0.85, 0.6])
 
-    voices: list[SampleStream] = []
+    voices: list[AnyStream] = []
     while True:
         f, fv = mtof(36 + next(notes)), next(notes_vol)
         voices.append(synth(ctl.voice_1, f, fv))

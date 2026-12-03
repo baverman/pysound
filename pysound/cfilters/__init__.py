@@ -1,7 +1,6 @@
 from typing import Any
 
-import numpy as np
-
+from .. import numpy as np
 from ..types import SampleBuf
 from ._cfilters import ffi as ffi  # type: ignore[import-not-found]
 from ._cfilters import lib as lib

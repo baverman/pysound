@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pysound import choicer, fps, gui, mtof, osc, sin_t
 from pysound.gui import field
 from pysound.tonator import Scales
-from pysound.types import SampleBuf, SampleStream, cast_sample_buf
+from pysound.types import SampleBuf, SampleStream
 
 
 @dataclass
@@ -35,7 +35,7 @@ def gen(ctl: Controls) -> SampleStream:
     while True:
         f = mtof(60 + next(notes))
         for _ in range(fps(60 / ctl.tempo)):
-            yield cast_sample_buf((s1(f) + s2(2 * f) + s3(0.5 * f)) / 3)
+            yield (s1(f) + s2(2 * f) + s3(0.5 * f)) / 3
 
 
 if __name__ == '__main__':

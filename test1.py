@@ -6,7 +6,7 @@ import sh101
 # import dfam
 from pysound import BUFSIZE, FREQ, Player, gui, kbd_player, mono, tntparser
 from pysound.gui import field
-from pysound.types import SampleStream
+from pysound.types import AudioStream
 
 
 @dataclass(kw_only=True)
@@ -19,7 +19,7 @@ class Controls:
     # voice_3: sh101.Sh101
 
 
-def gen(ctl: Controls) -> SampleStream:
+def gen(ctl: Controls) -> AudioStream:
     me = tntparser.make_events
     notes = tntparser.mix_events(
         [

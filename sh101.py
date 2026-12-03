@@ -20,7 +20,7 @@ from pysound import (
     square_partials,
 )
 from pysound.gui import VScale, field, invpow2, pow2
-from pysound.types import SampleBuf, cast_sample_buf
+from pysound.types import SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
@@ -99,7 +99,7 @@ def vco(
         env_value: SampleBuf,
     ) -> SampleBuf:
         ff = freq
-        freq = cast_sample_buf(freq * 2 ** (ctl.vco.mod**3 * (lfo_value - 0.5) / 6))
+        freq = freq * 2 ** (ctl.vco.mod**3 * (lfo_value - 0.5) / 6)
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo_value
@@ -124,15 +124,12 @@ def vco(
         else:
             sub = dc2(phasor_apply(psig, square_t))
 
-        return cast_sample_buf(
-            (
-                square * ctl.mixer.square
-                + saw * ctl.mixer.saw
-                + sub * ctl.mixer.sub
-                + noise() * ctl.mixer.noise / 2
-            )
-            / 4
-        )
+        return (
+            square * ctl.mixer.square
+            + saw * ctl.mixer.saw
+            + sub * ctl.mixer.sub
+            + noise() * ctl.mixer.noise / 2
+        ) / 4
 
     return gen
 
@@ -157,14 +154,14 @@ def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
         freq = ctl.lfo.rate**3 * 100
         psig = p(freq)
         if f == 0:  # tri
-            psig = cast_sample_buf(np.abs(psig - 0.5) * 2)
+            psig = abs(psig - 0.5) * 2
         elif f == 1:  # square
-            psig = (psig > 0.5).astype(np.float32)
+            psig = (psig > 0.5).astype(np.float32)  # type: ignore[assignment]
         elif f == 2:  # s-hold
-            n = cast_sample_buf((noise() + 1) / 2)
+            n = (noise() + 1) / 2
             psig = lp(sh(n, psig), 0.1)
         elif f == 3:  # noise
-            psig = cast_sample_buf((noise() + 1) / 2)
+            psig = (noise() + 1) / 2
 
         return psig
 

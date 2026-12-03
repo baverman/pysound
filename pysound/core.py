@@ -4,19 +4,24 @@ import time
 import wave
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any, Protocol, cast, overload
-
-import numpy as np
+from functools import partial
+from typing import Any, ParamSpec, Protocol, TypeVar, cast, overload
 
 from . import cfilters
+from . import numpy as np
 from .cfilters import addr
-from .types import SampleBuf, SampleStream, cast_sample_buf
+from .types import AnyBuf, AnyStream, AudioBuf, SampleBuf, SampleStream
 
 # FREQ = 44100
 FREQ = 48000
 BUFSIZE = 512
+MAX_CHANNELS = 2
 
 tau = np.pi * 2
+
+P = ParamSpec('P')
+R = TypeVar('R')
+BufT = TypeVar('BufT', bound=AnyBuf)
 
 
 class MasterVolume(Protocol):
@@ -60,15 +65,6 @@ class AHREnvelope(Protocol):
     def trigger(self) -> None: ...
 
 
-class FilterProcessor(Protocol):
-    def __call__(
-        self,
-        data: SampleBuf,
-        cutoff: float | SampleBuf,
-        resonance: float = 0.0,
-    ) -> SampleBuf: ...
-
-
 def choicer[T](values: Iterable[T]) -> Iterator[T]:
     values = list(values)
     last = None
@@ -88,7 +84,7 @@ def sinsum(steps: int, partials: Iterable[float]) -> tuple[SampleBuf, SampleBuf]
     x = np.linspace(0, 1, steps, endpoint=False, dtype=np.float32)
     y = np.zeros(steps, dtype=np.float32)
     for p, v in enumerate(partials, 1):
-        y = cast_sample_buf(y + v * np.sin(x * tau * p))
+        y = y + v * np.sin(x * tau * p)
     y /= np.max(y)
     return x, y
 
@@ -191,9 +187,26 @@ def ensure_buf(
     return value
 
 
-def pass_buf(buf: SampleBuf | None) -> SampleBuf:
+def as_audio(buf: AnyBuf) -> AudioBuf:
+    if buf.ndim == 1:
+        return buf.reshape(1, -1)  # type: ignore[return-value]
+    return buf  # type: ignore[return-value]
+
+
+@overload
+def pass_buf(buf: SampleBuf | None, channels: None = None) -> SampleBuf: ...
+
+
+@overload
+def pass_buf(buf: AudioBuf | None, channels: int) -> AudioBuf: ...
+
+
+def pass_buf(buf: SampleBuf | AudioBuf | None, channels: int | None = None) -> Any:
     if buf is None:
-        buf = np.full(BUFSIZE, 0, dtype=np.float32)
+        if channels is None:
+            buf = np.full(BUFSIZE, 0, dtype=np.float32)
+        else:
+            buf = np.full((channels, BUFSIZE), 0, dtype=np.float32)
     return buf
 
 
@@ -201,20 +214,20 @@ def square() -> Callable[[float | SampleBuf, float | SampleBuf], SampleBuf]:
     o = phasor()
 
     def sig(f: float | SampleBuf, duty: float | SampleBuf) -> SampleBuf:
-        return (o(f) > ensure_buf(duty)).astype(np.float32) * 2.0 - 1.0
+        return (o(f) > ensure_buf(duty)).astype(np.float32) * 2.0 - 1.0  # type: ignore[return-value]
 
     return sig
 
 
 def noise() -> SampleBuf:
-    return np.random.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0
+    return np.random.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0  # type: ignore[return-value]
 
 
 def seed_noise(seed: int | None = None) -> Callable[[], SampleBuf]:
     state = np.random.RandomState(seed)
 
     def process() -> SampleBuf:
-        return state.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0
+        return state.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0  # type: ignore[return-value]
 
     return process
 
@@ -223,7 +236,7 @@ def seed_noise2(seed: int | None = None) -> Callable[[], SampleBuf]:
     state = np.random.RandomState(seed)
 
     def process() -> SampleBuf:
-        return (state.rand(BUFSIZE).astype(np.float32) > 0.5) * 2.0 - 1.0
+        return (state.rand(BUFSIZE).astype(np.float32) > 0.5) * 2.0 - 1.0  # type: ignore[return-value]
 
     return process
 
@@ -252,7 +265,7 @@ def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
 
         samples += BUFSIZE
         last = result[-1]
-        return result
+        return result  # type: ignore[return-value]
 
     return pgen
 
@@ -273,7 +286,7 @@ class mono:
     ) -> None:
         self.ctl = ctl
         self.params = Voice(freq=1, mnote=1)
-        self.gen: Callable[[], SampleBuf | None] = ensure_gen(synth(ctl, self.params))
+        self.gen: Callable[[], AnyBuf | None] = ensure_gen(synth(ctl, self.params))
         self.params.env.stop(False)
         self.mnote: int | None = None
         self.vol_line = line()
@@ -307,8 +320,8 @@ class mono:
 
     note_off = remove
 
-    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
-        result = pass_buf(result)
+    def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
+        result = pass_buf(result, 2)
         data = self.gen()
         if data is None:
             return result
@@ -317,12 +330,12 @@ class mono:
 
 
 def ensure_gen(
-    thing: SampleStream | Callable[[], SampleBuf | None],
-) -> Callable[[], SampleBuf | None]:
+    thing: Iterator[BufT] | Callable[[], BufT | None],
+) -> Callable[[], BufT | None]:
     if hasattr(thing, '__iter__'):
-        iterator = cast(SampleStream, thing)
+        iterator = cast(Iterator[BufT], thing)
 
-        def gen() -> SampleBuf | None:
+        def gen() -> BufT | None:
             return next(iterator, None)
 
         return gen
@@ -346,7 +359,7 @@ class poly:
     def __init__(self, ctl: Any, synth: Callable[[Any, Voice], Any]) -> None:
         self.ctl = ctl
         self.synth = synth
-        self.gens: dict[Any, tuple[Voice, Callable[[], SampleBuf | None]]] = {}
+        self.gens: dict[Any, tuple[Voice, Callable[[], AnyBuf | None]]] = {}
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
         params = Voice(mnote=mnote, freq=mtof(mnote), volume=volume)
@@ -362,9 +375,9 @@ class poly:
     def __len__(self) -> int:
         return len(self.gens)
 
-    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
+    def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
         toremove = []
-        result = pass_buf(result)
+        result = pass_buf(result, 2)
 
         for key, (p, g) in self.gens.items():
             if p.env.active:
@@ -401,8 +414,8 @@ class Player:
     def __len__(self) -> int:
         return len(self.channels)
 
-    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
-        result = pass_buf(result)
+    def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
+        result = pass_buf(result, 2)
         for es in self.channels.values():
             result = es(result)
         return result
@@ -458,14 +471,15 @@ def open_wav(fname: str, fmt: int = 3) -> wave.Wave_write:
     return f
 
 
-def scream(fn: Callable[..., Any]) -> Callable[..., Any]:
-    def inner(*args: Any, **kwargs: Any) -> Any:
+def scream(fn: Callable[P, R]) -> Callable[P, R | None]:
+    def inner(*args: P.args, **kwargs: P.kwargs) -> R | None:
         try:
             return fn(*args, **kwargs)
         except:
             import traceback
 
             traceback.print_exc()
+            return None
 
     return inner
 
@@ -493,36 +507,61 @@ def poly_square() -> Callable[..., SampleBuf]:
     pwbuf = ensure_buf(0)
 
     def sgen(p: phasor, pw: float | SampleBuf = 0.0) -> SampleBuf:
-        pw = ensure_buf(np.clip(pw, 0.0, 0.45), out=pwbuf)
-        cfilters.lib.poly_square(addr(result), addr(p.sig), addr(p.fdelta), addr(pw), len(result))
+        pw_value: SampleBuf = ensure_buf(  # type: ignore[call-overload]
+            np.clip(pw, 0.0, 0.45), out=pwbuf
+        )
+        cfilters.lib.poly_square(
+            addr(result), addr(p.sig), addr(p.fdelta), addr(pw_value), len(result)
+        )
         return result
 
     return sgen
 
 
-def make_filter(
-    fn: Any,
-    scount: int,
-) -> Callable[[], FilterProcessor]:
-    def filter_constructor() -> FilterProcessor:
-        result = np.empty(BUFSIZE, dtype=np.float32)
-        state = np.zeros(scount + 1, dtype=np.float32)
-        state[0] = FREQ
-        ra = addr(result)
-        sa = addr(state)
+class _filter_processor:
+    def __init__(self, fn: Any, scount: int) -> None:
+        self.fn = fn
+        self.result = np.empty((MAX_CHANNELS, BUFSIZE), dtype=np.float32)
+        self.state = np.zeros((MAX_CHANNELS, scount + 1), dtype=np.float32)
+        self.state[:, 0] = FREQ
+        self.ra = [addr(self.result[i]) for i in range(MAX_CHANNELS)]
+        self.sa = [addr(self.state[i]) for i in range(MAX_CHANNELS)]
 
-        def sig(
-            data: SampleBuf,
-            cutoff: float | SampleBuf,
-            resonance: float = 0.0,
-        ) -> SampleBuf:
-            alpha = ensure_buf(cutoff)
-            fn(ra, addr(data), len(data), addr(alpha), resonance, sa)
-            return result
+    @overload
+    def __call__(
+        self,
+        data: SampleBuf,
+        cutoff: float | SampleBuf,
+        resonance: float = 0.0,
+    ) -> SampleBuf: ...
 
-        return sig
+    @overload
+    def __call__(
+        self,
+        data: AudioBuf,
+        cutoff: float | SampleBuf,
+        resonance: float = 0.0,
+    ) -> AudioBuf: ...
 
-    return filter_constructor
+    def __call__(
+        self,
+        data: SampleBuf | AudioBuf,
+        cutoff: float | SampleBuf,
+        resonance: float = 0.0,
+    ) -> SampleBuf | AudioBuf:
+        alpha = ensure_buf(cutoff)
+        n = data.shape[-1]
+        if data.ndim == 1:
+            self.fn(self.ra[0], addr(data), n, addr(alpha), resonance, self.sa[0])  # type: ignore[arg-type]
+            return self.result[0]
+
+        for i in range(data.shape[0]):
+            self.fn(self.ra[i], addr(data[i]), n, addr(alpha), resonance, self.sa[i])
+        return self.result[: data.shape[0]]
+
+
+def make_filter(fn: Any, scount: int) -> Callable[[], _filter_processor]:
+    return partial(_filter_processor, fn, scount)
 
 
 lowpass_orig = make_filter(cfilters.lib.lowpass, 2)
@@ -537,19 +576,29 @@ class filters:
     lowpass = lowpass_orig
 
 
-def dcfilter(cutoff: float = 20.0) -> Callable[[SampleBuf], SampleBuf]:
-    r = 1 - (math.pi * 2 * cutoff / FREQ)
-    result = np.empty(BUFSIZE, dtype=np.float32)
-    state = np.zeros(2, dtype=np.float32)
-    ra = addr(result)
-    sa = addr(state)
+class dcfilter:
+    def __init__(self, cutoff: float = 20.0) -> None:
+        self.r = 1 - (math.pi * 2 * cutoff / FREQ)
+        self.result = np.empty((MAX_CHANNELS, BUFSIZE), dtype=np.float32)
+        self.state = np.zeros((MAX_CHANNELS, 2), dtype=np.float32)
+        self.ra = [addr(self.result[i]) for i in range(MAX_CHANNELS)]
+        self.sa = [addr(self.state[i]) for i in range(MAX_CHANNELS)]
 
-    def sig(data: SampleBuf) -> SampleBuf:
-        # print(state, sa[0], sa[1])
-        cfilters.dcfilter(ra, addr(data), len(data), sa, r)
-        return result
+    @overload
+    def __call__(self, data: SampleBuf) -> SampleBuf: ...
 
-    return sig
+    @overload
+    def __call__(self, data: AudioBuf) -> AudioBuf: ...
+
+    def __call__(self, data: SampleBuf | AudioBuf) -> SampleBuf | AudioBuf:
+        n = data.shape[-1]
+        if data.ndim == 1:
+            cfilters.dcfilter(self.ra[0], addr(data), n, self.sa[0], self.r)  # type: ignore[arg-type]
+            return self.result[0]
+
+        for i in range(data.shape[0]):
+            cfilters.dcfilter(self.ra[i], addr(data[i]), n, self.sa[i], self.r)
+        return self.result[: data.shape[0]]
 
 
 def delay(
@@ -712,17 +761,18 @@ def env_ahr(
 
 def play(
     ctl: MasterVolume,
-    gen: SampleStream | Callable[[], SampleBuf | None],
+    gen: AnyStream | Callable[[], AnyBuf | None],
     dist_cb: Callable[[], None] | None = None,
     wavfile: Any = None,
     stop: Any = None,
 ) -> None:
     import sounddevice as sd  # type: ignore[import-untyped]
 
-    s = sd.OutputStream(FREQ, 0, 'default', 1, dtype='float32', latency=0.03)
     dc = dcfilter()
+    stream = sd.OutputStream(FREQ, 0, 'default', 2, dtype='float32', latency=0.03)
+    device_buf = np.empty((BUFSIZE, 2), dtype=np.float32)
 
-    s.start()
+    stream.start()
     g = ensure_gen(gen)
     while (frame := g()) is not None:
         if stop and stop.is_set():
@@ -739,11 +789,12 @@ def play(
         frame[frame > 0.99] = 0.99
         frame[frame < -0.99] = -0.99
 
-        af = s.write_available
-        if s.write(frame):
+        device_buf[:] = as_audio(frame).T
+        af = stream.write_available
+        if stream.write(device_buf):
             print('Underflow!!!', af)
 
-    s.stop()
+    stream.stop()
 
 
 def play_sdl(

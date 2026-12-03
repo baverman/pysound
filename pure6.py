@@ -8,7 +8,7 @@ from pure3 import mix
 from pysound import choicer, env_ahr, fps, gui, mtof, osc, sin_t
 from pysound.gui import field, pow2
 from pysound.tonator import Scales
-from pysound.types import SampleBuf, SampleStream, cast_sample_buf
+from pysound.types import AnyStream, AudioStream, SampleBuf, SampleStream
 
 
 @dataclass
@@ -30,7 +30,7 @@ def fm() -> Callable[[float, float, float | SampleBuf], SampleBuf]:
     def sig(f: float, harmonicity: float, modindex: float | SampleBuf) -> SampleBuf:
         depth = f * harmonicity * modindex
         mf = m(f * harmonicity)
-        return o(cast_sample_buf(f + mf * depth))
+        return o(f + mf * depth)
 
     return sig
 
@@ -45,9 +45,9 @@ def synth(ctl: Controls, f: float) -> SampleStream:
         yield o(f, ctl.harmonicity, modulation * ctl.modulation_index) * envelope
 
 
-def gen(ctl: Controls) -> SampleStream:
+def gen(ctl: Controls) -> AudioStream:
     notes = choicer(it.value for it in Scales.major.notes)
-    voices: list[SampleStream] = []
+    voices: list[AnyStream] = []
     while True:
         f = mtof(48 + next(notes))
         voices.append(synth(ctl, f))

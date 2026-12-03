@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import MISSING, Field, fields, is_dataclass
 from typing import Any, cast, get_type_hints
 
@@ -9,6 +10,7 @@ from ..sui.events import EventType, KeyEvent
 from ..sui.layout import Align
 from ..sui.widgets import Widget
 from ..sui.widgets.grid import Cell, Grid, VStack
+from ..types import AnyBuf, AnyStream
 from .controls import _FIELD_METADATA_KEY, FieldConfig, FieldInfo, Group, Knob, Radio
 from .widgets import (
     DEFAULT_GAP,
@@ -87,7 +89,7 @@ class App[T]:
         application = self._require_application()
         application.run()
 
-    def play(self, generator: Any) -> None:
+    def play(self, generator: AnyStream | Callable[[], AnyBuf | None]) -> None:
         """Run a pysound generator while this app owns the main loop."""
 
         from ..core import play, scream
@@ -227,9 +229,7 @@ class App[T]:
             factory = info.config.widget or Knob
         else:
             if info.type is not int:
-                raise TypeError(
-                    f'{_format_path(info.path)} uses choices and must be an int field'
-                )
+                raise TypeError(f'{_format_path(info.path)} uses choices and must be an int field')
             convert = int
             factory = info.config.widget or Radio
 

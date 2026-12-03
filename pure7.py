@@ -8,7 +8,7 @@ from pure3 import mix
 from pysound import choicer, dcfilter, env_ahr, filters, fps, gui, mtof, osc, sin_t, square
 from pysound.gui import field, pow2
 from pysound.tonator import Scales
-from pysound.types import SampleBuf, SampleStream
+from pysound.types import AnyStream, AudioStream, SampleBuf, SampleStream
 
 
 @dataclass
@@ -45,10 +45,10 @@ def synth(ctl: Controls, f: float) -> SampleStream:
         yield sig * line(ctl.attack, ctl.hold, ctl.release)
 
 
-def gen(ctl: Controls) -> SampleStream:
+def gen(ctl: Controls) -> AudioStream:
     notes = choicer(it.value for it in Scales.major.notes)
     dc = dcfilter()
-    voices: list[SampleStream] = []
+    voices: list[AnyStream] = []
     while True:
         f = mtof(60 + next(notes))
         voices.append(synth(ctl, f))
