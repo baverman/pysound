@@ -34,6 +34,7 @@ class Knob(Widget):
         step: float | None = None,
         size: float | None = None,
         action: Callable[[Knob], None] | None = None,
+        format_value: Callable[[float], str] | None = None,
         style: StyleOverrides | None = None,
         minsize: SizeDef = None,
     ) -> None:
@@ -45,6 +46,7 @@ class Knob(Widget):
         self.from_, self.to, self.step = from_, to, step
         self._diameter = size
         self.action = action
+        self.format_value = format_value
         self._drag: tuple[float, float] | None = None
         self._value = self._clamp(value)
 
@@ -68,6 +70,8 @@ class Knob(Widget):
         return 1 + max(_DISC_RADIUS_RATIO, arc_bottom)
 
     def _format_value(self) -> str:
+        if self.format_value is not None:
+            return self.format_value(self.value)
         if abs(self.value) > 9999:
             return str(round(self.value))
         return f'{self.value:.4g}'

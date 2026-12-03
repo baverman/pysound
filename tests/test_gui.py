@@ -7,7 +7,7 @@ import pytest
 
 from pysound import sdl3
 from pysound.gui.app import App
-from pysound.gui.controls import Scale, VScale, field
+from pysound.gui.controls import Scale, VScale, field, pow2
 from pysound.keys import Scancode
 from pysound.sdl3 import ffi
 from pysound.sui.widgets.grid import Grid
@@ -106,7 +106,7 @@ def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
 
     @dataclass
     class Single:
-        amount: float = field(0.25, range=(0, 1))
+        amount: float = field(250, range=(1, 1000), map=pow2)
 
     app = App(Single, title='test')
     app.bind(Single())
@@ -114,7 +114,8 @@ def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
     try:
         knob = list(_control(app, ('amount',)).iter_children())[-1]
         assert isinstance(knob, Knob)
-        assert knob.value == 0.25
+        assert 0 < knob.value < 1
+        assert knob._format_value() == '250.8'
     finally:
         assert app.application is not None
         app.application.close()

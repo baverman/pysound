@@ -158,11 +158,18 @@ def _build_knob(info: FieldInfo, command: ChangeCallback) -> Control:
     def changed(knob: SuiKnob) -> None:
         command(_value_from_control(knob.value, minimum, maximum, config.map))
 
+    def format_value(control: float) -> str:
+        value = _value_from_control(control, minimum, maximum, config.map)
+        if abs(value) > 9999:
+            return str(round(value))
+        return f'{value:.4g}'
+
     knob = SuiKnob(
         from_=control_minimum,
         to=control_maximum,
         step=resolution,
         action=changed,
+        format_value=format_value,
     )
 
     def set_value(value: float) -> None:

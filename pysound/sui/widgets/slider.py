@@ -86,6 +86,13 @@ class Slider(Widget):
             value = self.from_ + round((value - self.from_) / self.step) * self.step
         return max(low, min(high, value))
 
+
+    def _change(self, value: float) -> None:
+        before = self.value
+        self.value = value
+        if self.value != before and self.action is not None:
+            self.action(self)
+
     def _geometry(self, style: SliderStyle) -> tuple[float, float, float, float, float]:
         bounds = self.content_bounds()
         vertical = self.orientation == 'vertical'
@@ -110,10 +117,7 @@ class Slider(Widget):
         )
         if self.orientation == 'vertical':
             fraction = 1 - fraction
-        before = self.value
-        self.value = self.from_ + fraction * (self.to - self.from_)
-        if self.value != before and self.action is not None:
-            self.action(self)
+        self._change(self.from_ + fraction * (self.to - self.from_))
 
     def default_action(self, event: Event) -> None:
         if isinstance(event, WindowEvent) and event.type is EventType.FOCUS_LOST:
@@ -134,6 +138,10 @@ class Slider(Widget):
                 event.handle()
             elif self.enabled and event.type is EventType.POINTER_MOVE and self._dragging:
                 self._update_from_pointer(event)
+                event.handle()
+            elif self.enabled and event.type is EventType.WHEEL and event.wheel_y:
+                increment = self.step or abs(self.to - self.from_) / 50
+                self._change(self.value + event.wheel_y * increment)
                 event.handle()
 
     def _end_drag(self) -> None:

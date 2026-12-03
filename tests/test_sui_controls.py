@@ -181,7 +181,7 @@ def test_draw_callers_skip_hidden_widgets(monkeypatch: pytest.MonkeyPatch) -> No
         app.close()
 
 
-def test_slider_drag_and_programmatic_update() -> None:
+def test_slider_drag_wheel_and_programmatic_update() -> None:
     changes: list[float] = []
     slider = Slider(
         size=(160, 24), to=10, step=2, action=lambda source: changes.append(source.value)
@@ -198,9 +198,10 @@ def test_slider_drag_and_programmatic_update() -> None:
     assert dispatcher.captured is slider
     dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_MOVE, 200, 8, 200, 8))
     dispatcher.dispatch(slider, PointerEvent(EventType.POINTER_UP, 200, 8, 200, 8, 1))
+    dispatcher.dispatch(slider, PointerEvent(EventType.WHEEL, 80, 8, 80, 8, wheel_y=-1))
 
     assert dispatcher.captured is None
-    assert changes == [0, 10]
+    assert changes == [0, 10, 8]
 
 
 def test_knob_drag_and_wheel() -> None:

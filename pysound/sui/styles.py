@@ -193,6 +193,7 @@ LIGHT: dict[str, StyleOverrides] = {
         'label_gap': 4,
         'fill': {'ref': 'color_accent'},
         'indicator': {'ref': 'color_light_text'},
+        'content': {'font': {'size': 12}},
     },
     'knob:hovered': {
         'extends': ['knob'],
