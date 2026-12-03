@@ -7,6 +7,7 @@ from pure1 import oscs
 from pysound import choicer, env_ahr, fps, gui, mtof
 from pysound.gui import field, pow2
 from pysound.tonator import Scales
+from pysound.types import SampleStream
 
 
 @dataclass
@@ -18,7 +19,7 @@ class Controls:
     release: float = field(500, range=(1, 2000), map=pow2)
 
 
-def gen(ctl):
+def gen(ctl: Controls) -> SampleStream:
     notes = choicer(it.value for it in Scales.major.notes)
     s = oscs()
     env = env_ahr()

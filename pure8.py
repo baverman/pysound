@@ -2,13 +2,25 @@
 # Plucked strings
 # https://www.youtube.com/watch?v=5rVveOpGsWo&list=PLqJgTfn3kSMW3AAAl2liJRKd-7DhZwLlq&index=8
 from dataclasses import dataclass
+
 import numpy as np
 
 from pysound import (
-    FREQ, choicer, dcfilter, delay, ensure_buf, filters, fps, gui, mtof,
-    seed_noise, env_ahr)
-from pysound.gui import field, pow2, invpow3
+    FREQ,
+    choicer,
+    dcfilter,
+    delay,
+    ensure_buf,
+    env_ahr,
+    filters,
+    fps,
+    gui,
+    mtof,
+    seed_noise,
+)
+from pysound.gui import field, invpow3, pow2
 from pysound.tonator import Scales
+from pysound.types import SampleStream
 
 
 @dataclass
@@ -22,7 +34,7 @@ class Controls:
     cutoff: float = field(0.72, range=(0, 1), resolution=0.01)
 
 
-def synth(ctl, f):
+def synth(ctl: Controls, f: float) -> SampleStream:
     n = seed_noise(1)
     flt = filters.lowpass()
     eg = env_ahr()
@@ -36,7 +48,7 @@ def synth(ctl, f):
         yield flt(sig, ctl.cutoff)
 
 
-def gen(ctl):
+def gen(ctl: Controls) -> SampleStream:
     notes = choicer(it.value for it in Scales.major.notes)
     dc = dcfilter()
     while True:

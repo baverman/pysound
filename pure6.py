@@ -1,12 +1,14 @@
 # python
 # FM
 # https://www.youtube.com/watch?v=mvtN7de6Oko&list=PLqJgTfn3kSMW3AAAl2liJRKd-7DhZwLlq&index=6
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pure3 import mix
 from pysound import choicer, env_ahr, fps, gui, mtof, osc, sin_t
 from pysound.gui import field, pow2
 from pysound.tonator import Scales
+from pysound.types import SampleBuf, SampleStream, cast_sample_buf
 
 
 @dataclass
@@ -21,19 +23,19 @@ class Controls:
     release: float = field(500, range=(1, 2000), map=pow2)
 
 
-def fm():
+def fm() -> Callable[[float, float, float | SampleBuf], SampleBuf]:
     o = osc(sin_t)
     m = osc(sin_t)
 
-    def sig(f, harmonicity, modindex):
+    def sig(f: float, harmonicity: float, modindex: float | SampleBuf) -> SampleBuf:
         depth = f * harmonicity * modindex
         mf = m(f * harmonicity)
-        return o(f + mf * depth)
+        return o(cast_sample_buf(f + mf * depth))
 
     return sig
 
 
-def synth(ctl, f):
+def synth(ctl: Controls, f: float) -> SampleStream:
     o = fm()
     line = env_ahr()
     mline = env_ahr()
@@ -43,9 +45,9 @@ def synth(ctl, f):
         yield o(f, ctl.harmonicity, modulation * ctl.modulation_index) * envelope
 
 
-def gen(ctl):
+def gen(ctl: Controls) -> SampleStream:
     notes = choicer(it.value for it in Scales.major.notes)
-    voices = []
+    voices: list[SampleStream] = []
     while True:
         f = mtof(48 + next(notes))
         voices.append(synth(ctl, f))

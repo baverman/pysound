@@ -1,12 +1,19 @@
+from collections.abc import Callable, Iterator
+from typing import Any
+
 from pysound import core
+from pysound.types import SampleBuf
+
+type EventAction = tuple[Callable[..., Any], tuple[Any, ...]]
+type TimedEvent = tuple[int, EventAction]
 
 
 class EventSlice:
-    def __init__(self, events):
+    def __init__(self, events: list[TimedEvent]) -> None:
         self.events = events
         self.pos = 0
 
-    def iter_until(self, ts):
+    def iter_until(self, ts: int) -> Iterator[EventAction]:
         e = self.events
         i = self.pos
         el = len(e)
@@ -19,32 +26,35 @@ class EventSlice:
 
 
 class arp:
-    def __init__(self, ctl, tempo, player):
+    def __init__(self, ctl: Any, tempo: core.Tempo, player: Any) -> None:
         self.ctl = ctl
         self.tempo = tempo
         self.player = player
         self.scnt = 0
         self.pcnt = 0
-        self.notes = []
-        self.es = None
+        self.notes: list[tuple[int, float]] = []
+        self.es: EventSlice | None = None
         self.nchanged = False
-        self.oldtempo = 0
+        self.oldtempo = 0.0
 
-    def note_on(self, _channel, mnote, volume):
+    def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
         self.notes.append((mnote, volume))
         self.nchanged = True
 
-    def note_off(self, _channel, mnote):
+    def note_off(self, _channel: Any, mnote: int) -> None:
         self.notes = [it for it in self.notes if it[0] != mnote]
         self.nchanged = True
 
-    def make_events(self, notes):
+    def make_events(
+        self,
+        notes: list[tuple[int, float]],
+    ) -> tuple[list[TimedEvent], int, float]:
         bl = int(self.ctl.length)
         bd = int(self.ctl.div)
         ol = int(self.ctl.octaves)
         tempo = self.tempo.tempo
         bscnt = int(60 / tempo * core.FREQ * 4 / bd)
-        result = []
+        result: list[TimedEvent] = []
         s = 0
         bi = 0
         while bi < bl:
@@ -52,17 +62,26 @@ class arp:
                 for n, v in notes:
                     if bi >= bl:
                         break
-                    n = n + o*12
-                    result.extend(((s, (self.player.note_on, (None, n, v))),
-                                   (s + bscnt-core.BUFSIZE, (self.player.note_off, (None, n)))))
+                    n = n + o * 12
+                    result.extend(
+                        (
+                            (s, (self.player.note_on, (None, n, v))),
+                            (
+                                s + bscnt - core.BUFSIZE,
+                                (self.player.note_off, (None, n)),
+                            ),
+                        )
+                    )
                     s += bscnt
                     bi += 1
         return result, s, tempo
 
-    def __call__(self, result=None):
+    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
         result = core.pass_buf(result)
 
-        if (not self.es or self.scnt < core.BUFSIZE) and (self.nchanged or self.oldtempo != self.tempo.tempo):
+        if (not self.es or self.scnt < core.BUFSIZE) and (
+            self.nchanged or self.oldtempo != self.tempo.tempo
+        ):
             n = self.notes[:]
             if n:
                 self.nchanged = False

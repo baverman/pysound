@@ -1,3 +1,4 @@
+# type: ignore
 from . _asound import ffi, lib
 NULL = ffi.NULL
 

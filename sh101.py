@@ -1,15 +1,26 @@
 # PD tutorial creating Roland SH-101 https://youtu.be/yni40cs8W24
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
 import pysound as ps
 from pysound import (
-    dcfilter, filters, line, noise, phasor, phasor_apply, poly_saw, poly_square, shold,
-    sinsum, square_partials, tap)
-from pysound.gui import VScale, field, pow2, invpow2
-from pysound import gui
+    dcfilter,
+    filters,
+    line,
+    noise,
+    phasor,
+    phasor_apply,
+    poly_saw,
+    poly_square,
+    shold,
+    sinsum,
+    square_partials,
+)
+from pysound.gui import VScale, field, invpow2, pow2
+from pysound.types import SampleBuf, cast_sample_buf
 
 square_t = sinsum(2048, square_partials(20))
 
@@ -70,7 +81,9 @@ class Sh101:
     env: Env
 
 
-def vco(ctl):
+def vco(
+    ctl: Sh101,
+) -> Callable[[float | SampleBuf, SampleBuf, SampleBuf], SampleBuf]:
     saw_g = poly_saw()
     sqr_g = poly_square()
     sub_sqr_g = poly_square()
@@ -80,9 +93,13 @@ def vco(ctl):
     p = phasor()
     psub = phasor()
 
-    def gen(freq, lfo_value, env_value):
+    def gen(
+        freq: float | SampleBuf,
+        lfo_value: SampleBuf,
+        env_value: SampleBuf,
+    ) -> SampleBuf:
         ff = freq
-        freq = freq * 2 ** (ctl.vco.mod**3 * (lfo_value - 0.5) / 6)
+        freq = cast_sample_buf(freq * 2 ** (ctl.vco.mod**3 * (lfo_value - 0.5) / 6))
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo_value
@@ -107,51 +124,54 @@ def vco(ctl):
         else:
             sub = dc2(phasor_apply(psig, square_t))
 
-        return (square * ctl.mixer.square
+        return cast_sample_buf(
+            (
+                square * ctl.mixer.square
                 + saw * ctl.mixer.saw
                 + sub * ctl.mixer.sub
-                + noise() * ctl.mixer.noise / 2) / 4
+                + noise() * ctl.mixer.noise / 2
+            )
+            / 4
+        )
 
     return gen
 
 
-def vcf(ctl):
+def vcf(ctl: Sh101) -> Callable[[SampleBuf, SampleBuf, SampleBuf], SampleBuf]:
     lp = filters.moog()
 
-    def process(sig, env_value, lfo_value):
-        alpha = (ctl.vcf.cutoff
-                 + ctl.vcf.mod * lfo_value
-                 + ctl.vcf.env * env_value) ** 2
+    def process(sig: SampleBuf, env_value: SampleBuf, lfo_value: SampleBuf) -> SampleBuf:
+        alpha = (ctl.vcf.cutoff + ctl.vcf.mod * lfo_value + ctl.vcf.env * env_value) ** 2
         return lp(sig, alpha, ctl.vcf.resonance)
 
     return process
 
 
-def lfo(ctl):
+def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
     p = phasor()
     sh = shold()
     lp = filters.lowpass()
 
-    def sgen():
+    def sgen() -> SampleBuf:
         f = ctl.lfo.form
         freq = ctl.lfo.rate**3 * 100
         psig = p(freq)
         if f == 0:  # tri
-            psig = np.abs(psig - 0.5) * 2
+            psig = cast_sample_buf(np.abs(psig - 0.5) * 2)
         elif f == 1:  # square
             psig = (psig > 0.5).astype(np.float32)
         elif f == 2:  # s-hold
-            n = (noise() + 1) / 2
+            n = cast_sample_buf((noise() + 1) / 2)
             psig = lp(sh(n, psig), 0.1)
         elif f == 3:  # noise
-            psig = (noise() + 1) / 2
+            psig = cast_sample_buf((noise() + 1) / 2)
 
         return psig
 
     return sgen
 
 
-def synth(ctl, params):
+def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], SampleBuf]:
     env = ps.env_adsr(wait_decay=True)
     params.env = env
 
@@ -164,17 +184,17 @@ def synth(ctl, params):
     rvr = ps.reverb(5)
     ap = ps.allpass(0.1)
 
-    def gen():
-        freq = params.freq * RANGES[int(ctl.vco.octave)]
+    def gen() -> SampleBuf:
+        base_freq = params.freq * RANGES[int(ctl.vco.octave)]
+        freq: float | SampleBuf = base_freq
         if ctl.vco.porta > 0:
-            freq = freq_line(freq, ctl.vco.porta)
+            freq = freq_line(base_freq, ctl.vco.porta)
         lfo_value = lfo_s()
         env_value = env(ctl.env.attack, ctl.env.decay, ctl.env.sustain, ctl.env.release)
         dry = vcf_p(vco_s(freq, lfo_value, env_value), env_value, lfo_value) * env_value
 
         # rvr_wet = rvr(ap(rvr_lp(dry, 0.05), 7, 0.6), 53, 0.97)
         rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.decay)
-        return dry + rvr_wet*(ctl.reverb)
-
+        return dry + rvr_wet * (ctl.reverb)
 
     return gen

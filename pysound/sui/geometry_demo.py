@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from . import Application, Window
 from .layout import Align
 from .widgets import Button, Label, Panel
@@ -55,7 +57,15 @@ class Demo:
             'left': (main_frame.x - child_frame.width, y),
             'right': (main_frame.x + main_frame.width, y),
         }
-        self.child.move_frame(tuple(round(value) for value in frames[side.lower()]))
+        position = frames[side.lower()]
+        self.child.move_frame((round(position[0]), round(position[1])))
+
+
+def place_action(demo: Demo, side: str) -> Callable[[Button], None]:
+    def action(_: Button) -> None:
+        demo.place(side)
+
+    return action
 
 
 def make_panel(demo: Demo) -> Panel:
@@ -65,7 +75,7 @@ def make_panel(demo: Demo) -> Panel:
         gap=12,
     )
     side_buttons = HStack(
-        *(Button(side, action=lambda _, side=side: demo.place(side)) for side in SIDES),
+        *(Button(side, action=place_action(demo, side)) for side in SIDES),
         gap=12,
     )
     content = VStack(

@@ -1,11 +1,13 @@
 # python
 # Basic rich oscilator
 # https://www.youtube.com/watch?v=I88Cxi86Zu8&list=PLqJgTfn3kSMW3AAAl2liJRKd-7DhZwLlq&index=1
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pysound import choicer, fps, gui, mtof, osc, sin_t
 from pysound.gui import field
 from pysound.tonator import Scales
+from pysound.types import SampleBuf, SampleStream, cast_sample_buf
 
 
 @dataclass
@@ -14,7 +16,7 @@ class Controls:
     master_volume: float = field(0.5, range=(0, 1), resolution=0.01)
 
 
-def oscs():
+def oscs() -> Callable[[float], SampleBuf]:
     o1 = osc(sin_t)
     o2 = osc(sin_t)
     o3 = osc(sin_t)
@@ -25,7 +27,7 @@ def oscs():
     )
 
 
-def gen(ctl):
+def gen(ctl: Controls) -> SampleStream:
     notes = choicer(it.value for it in Scales.major.notes)
     s1 = oscs()
     s2 = oscs()
@@ -33,7 +35,7 @@ def gen(ctl):
     while True:
         f = mtof(60 + next(notes))
         for _ in range(fps(60 / ctl.tempo)):
-            yield (s1(f) + s2(2 * f) + s3(0.5 * f)) / 3
+            yield cast_sample_buf((s1(f) + s2(2 * f) + s3(0.5 * f)) / 3)
 
 
 if __name__ == '__main__':

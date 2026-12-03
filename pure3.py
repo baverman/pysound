@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pysound import choicer, env_ahr, fps, gui, mtof, osc, pass_buf, sin_t
 from pysound.gui import field, pow2
 from pysound.tonator import Scales
+from pysound.types import SampleBuf, SampleStream
 
 
 @dataclass
@@ -17,15 +18,16 @@ class Controls:
     release: float = field(1200, range=(1, 2000), map=pow2)
 
 
-def synth(ctl, f):
+def synth(ctl: Controls, f: float) -> SampleStream:
     o = osc(sin_t)
     env = env_ahr()
     while env.active:
         e = env(ctl.attack, ctl.hold, ctl.release)
         yield o(f) * e
 
-def mix(voices):
-    active = []
+
+def mix(voices: list[SampleStream]) -> SampleBuf:
+    active: list[SampleStream] = []
     result = pass_buf(None)
     for voice in voices:
         frame = next(voice, None)
@@ -36,9 +38,9 @@ def mix(voices):
     return result
 
 
-def gen(ctl):
+def gen(ctl: Controls) -> SampleStream:
     notes = choicer(it.value for it in Scales.major.notes)
-    voices = []
+    voices: list[SampleStream] = []
     while True:
         f = mtof(60 + next(notes))
         voices.append(synth(ctl, f))

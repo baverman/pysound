@@ -9,8 +9,8 @@ from typing import Any, Protocol, cast, overload
 import numpy as np
 
 from . import cfilters
-from .types import SampleBuf
 from .cfilters import addr
+from .types import SampleBuf, SampleStream, cast_sample_buf
 
 # FREQ = 44100
 FREQ = 48000
@@ -60,6 +60,15 @@ class AHREnvelope(Protocol):
     def trigger(self) -> None: ...
 
 
+class FilterProcessor(Protocol):
+    def __call__(
+        self,
+        data: SampleBuf,
+        cutoff: float | SampleBuf,
+        resonance: float = 0.0,
+    ) -> SampleBuf: ...
+
+
 def choicer[T](values: Iterable[T]) -> Iterator[T]:
     values = list(values)
     last = None
@@ -79,17 +88,25 @@ def sinsum(steps: int, partials: Iterable[float]) -> tuple[SampleBuf, SampleBuf]
     x = np.linspace(0, 1, steps, endpoint=False, dtype=np.float32)
     y = np.zeros(steps, dtype=np.float32)
     for p, v in enumerate(partials, 1):
-        y = cast(SampleBuf, y + v * np.sin(x * tau * p))
+        y = cast_sample_buf(y + v * np.sin(x * tau * p))
     y /= np.max(y)
     return x, y
 
 
-sin_partials = [1]
-saw_partials = lambda n: [1 / i for i in range(1, n + 1)]
-tri_partials = lambda n: [
-    ((-1) ** ((i - 1) / 2)) * 1 / i**2 if i % 2 else 0 for i in range(1, n + 1)
-]
-square_partials = lambda n: [1 / i if i % 2 else 0 for i in range(1, n + 1)]
+sin_partials: list[float] = [1.0]
+
+
+def saw_partials(n: int) -> list[float]:
+    return [1 / i for i in range(1, n + 1)]
+
+
+def tri_partials(n: int) -> list[float]:
+    return [((-1) ** ((i - 1) // 2)) * 1 / i**2 if i % 2 else 0.0 for i in range(1, n + 1)]
+
+
+def square_partials(n: int) -> list[float]:
+    return [1 / i if i % 2 else 0.0 for i in range(1, n + 1)]
+
 
 sin_t = sinsum(2048, sin_partials)
 
@@ -256,7 +273,7 @@ class mono:
     ) -> None:
         self.ctl = ctl
         self.params = Voice(freq=1, mnote=1)
-        self.gen = ensure_gen(synth(ctl, self.params))
+        self.gen: Callable[[], SampleBuf | None] = ensure_gen(synth(ctl, self.params))
         self.params.env.stop(False)
         self.mnote: int | None = None
         self.vol_line = line()
@@ -292,16 +309,18 @@ class mono:
 
     def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
         result = pass_buf(result)
-        data = cast(SampleBuf, self.gen())
+        data = self.gen()
+        if data is None:
+            return result
         result += data * self.vol_line(self.params.volume, 10) * getattr(self.ctl, 'volume', 1.0)
         return result
 
 
 def ensure_gen(
-    thing: Iterator[SampleBuf] | Callable[[], SampleBuf | None],
+    thing: SampleStream | Callable[[], SampleBuf | None],
 ) -> Callable[[], SampleBuf | None]:
     if hasattr(thing, '__iter__'):
-        iterator = cast(Iterator[SampleBuf], thing)
+        iterator = cast(SampleStream, thing)
 
         def gen() -> SampleBuf | None:
             return next(iterator, None)
@@ -349,7 +368,10 @@ class poly:
 
         for key, (p, g) in self.gens.items():
             if p.env.active:
-                data = cast(SampleBuf, g())
+                data = g()
+                if data is None:
+                    toremove.append(key)
+                    continue
                 result += data * p.volume * getattr(self.ctl, 'volume', 1.0)
             else:
                 toremove.append(key)
@@ -481,8 +503,8 @@ def poly_square() -> Callable[..., SampleBuf]:
 def make_filter(
     fn: Any,
     scount: int,
-) -> Callable[[], Callable[[SampleBuf, float | SampleBuf, float], SampleBuf]]:
-    def filter_constructor() -> Callable[[SampleBuf, float | SampleBuf, float], SampleBuf]:
+) -> Callable[[], FilterProcessor]:
+    def filter_constructor() -> FilterProcessor:
         result = np.empty(BUFSIZE, dtype=np.float32)
         state = np.zeros(scount + 1, dtype=np.float32)
         state[0] = FREQ
@@ -690,7 +712,7 @@ def env_ahr(
 
 def play(
     ctl: MasterVolume,
-    gen: Iterator[SampleBuf] | Callable[[], SampleBuf | None],
+    gen: SampleStream | Callable[[], SampleBuf | None],
     dist_cb: Callable[[], None] | None = None,
     wavfile: Any = None,
     stop: Any = None,
@@ -726,7 +748,7 @@ def play(
 
 def play_sdl(
     ctl: MasterVolume,
-    gen: Iterator[SampleBuf],
+    gen: SampleStream,
     dist_cb: Callable[[], None] | None = None,
     wavfile: Any = None,
     stop: Any = None,
@@ -797,7 +819,7 @@ def play_sdl(
 def render_to_file(
     fname: str,
     ctl: MasterVolume,
-    gen: Iterator[SampleBuf],
+    gen: SampleStream,
     duration: float,
 ) -> None:
     with open_wav(fname) as f:
