@@ -120,6 +120,39 @@ void delmix(struct ring_buf *buf, float dst[], const float src[], int length,
     buf->start = (buf->start + length) & mask;
 }
 
+void allpass(struct ring_buf *buf, float dst[], const float src[], int length,
+             int32_t delay_samples, float gain) {
+    int start = buf->start;
+    size_t mask = buf->length_mask;
+    for(int i=0; i < length; i++) {
+        float input = src[i];
+        float delayed = buf->data[(start + i - delay_samples) & mask];
+        float output = delayed - input * gain;
+        dst[i] = output;
+        buf->data[(start + i) & mask] = input + output * gain;
+    }
+    buf->start = (buf->start + length) & mask;
+}
+
+void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
+            float dst[], const float src[], int length,
+            int32_t delay_a, int32_t delay_b, float feedback) {
+    int start_a = buf_a->start;
+    int start_b = buf_b->start;
+    size_t mask_a = buf_a->length_mask;
+    size_t mask_b = buf_b->length_mask;
+    for(int i=0; i < length; i++) {
+        float input = src[i];
+        float a = buf_a->data[(start_a + i - delay_a) & mask_a];
+        float b = buf_b->data[(start_b + i - delay_b) & mask_b];
+        dst[i] = (a + b) * 0.5f;
+        buf_a->data[(start_a + i) & mask_a] = input + b * feedback;
+        buf_b->data[(start_b + i) & mask_b] = input - a * feedback;
+    }
+    buf_a->start = (buf_a->start + length) & mask_a;
+    buf_b->start = (buf_b->start + length) & mask_b;
+}
+
 void shold(float dst[], const float phase[], size_t n, float value, float prev) {
     for(size_t i=0; i<n; i++) {
         if (phase[i] < prev) {

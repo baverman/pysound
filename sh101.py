@@ -8,7 +8,8 @@ import pysound as ps
 from pysound import (
     dcfilter, filters, line, noise, phasor, phasor_apply, poly_saw, poly_square, shold,
     sinsum, square_partials, tap)
-from pysound.gui import VScale, field, pow2
+from pysound.gui import VScale, field, pow2, invpow2
+from pysound import gui
 
 square_t = sinsum(2048, square_partials(20))
 
@@ -60,6 +61,8 @@ class Env:
 @dataclass(kw_only=True)
 class Sh101:
     volume: float = field(1, range=(0, 1), label='Vol')
+    reverb: float = field(0.1, range=(0, 1), label='Rev')
+    decay: float = field(0.9, range=(0.6, 0.999), label='Decay', map=invpow2)
     lfo: Lfo
     vco: Vco
     mixer: Mixer
@@ -157,12 +160,21 @@ def synth(ctl, params):
     lfo_s = lfo(ctl)
     freq_line = line()
 
+    rvr_lp = filters.lowpass()
+    rvr = ps.reverb(5)
+    ap = ps.allpass(0.1)
+
     def gen():
         freq = params.freq * RANGES[int(ctl.vco.octave)]
         if ctl.vco.porta > 0:
             freq = freq_line(freq, ctl.vco.porta)
         lfo_value = lfo_s()
         env_value = env(ctl.env.attack, ctl.env.decay, ctl.env.sustain, ctl.env.release)
-        return vcf_p(vco_s(freq, lfo_value, env_value), env_value, lfo_value) * env_value
+        dry = vcf_p(vco_s(freq, lfo_value, env_value), env_value, lfo_value) * env_value
+
+        # rvr_wet = rvr(ap(rvr_lp(dry, 0.05), 7, 0.6), 53, 0.97)
+        rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.decay)
+        return dry + rvr_wet*(ctl.reverb)
+
 
     return gen

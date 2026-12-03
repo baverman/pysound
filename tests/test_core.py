@@ -13,6 +13,25 @@ def test_env_adsr_hold():
     assert result[:11] == ([1] * 10 + [0])
 
 
+def test_reverb_cross_feedback() -> None:
+    effect = core.reverb(0.01)
+    signal = core.ensure_buf(0)
+    signal[0] = 1
+
+    result = effect(signal, 2, 0.5)
+
+    assert result[:9].tolist() == [0, 0, 0.5, 0.5, 0, 0, 0, -0.125, -0.125]
+
+
+def test_allpass() -> None:
+    effect = core.allpass(0.01)
+    signal = core.ensure_buf(0)
+    signal[0] = 1
+
+    result = effect(signal, 2, 0.5)
+
+    assert result[:7].tolist() == [-0.5, 0, 0.75, 0, 0.375, 0, 0.1875]
+
 
 class _Envelope:
     def __init__(self) -> None:

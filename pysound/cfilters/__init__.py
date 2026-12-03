@@ -32,6 +32,18 @@ def delmix(buf, dst, src, delay, feedback):
     return dst
 
 
+def allpass(buf, dst, src, delay, gain):
+    lib.allpass(buf[0], addr(dst), addr(src), len(src), delay, gain)
+    return dst
+
+
+def revmix(buf_a, buf_b, dst, src, delay_a, delay_b, feedback):
+    lib.revmix(
+        buf_a[0], buf_b[0], addr(dst), addr(src), len(src), delay_a, delay_b, feedback
+    )
+    return dst
+
+
 def shold(dst, src, value, prev):
     lib.shold(addr(dst), addr(src), len(src), value, prev)
     return dst

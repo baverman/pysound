@@ -33,6 +33,13 @@ void delwrite(struct ring_buf *buf, const float src[], size_t length);
 void delmix(struct ring_buf *buf, float dst[], const float src[], int length,
             const int32_t delay_samples[], float feedback);
 
+void allpass(struct ring_buf *buf, float dst[], const float src[], int length,
+             int32_t delay_samples, float gain);
+
+void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
+            float dst[], const float src[], int length,
+            int32_t delay_a, int32_t delay_b, float feedback);
+
 void shold(float dst[], const float phase[], size_t n, float value, float prev);
 
 void poly_saw(float *restrict dst, float *restrict phase, float *restrict delta, size_t n);

@@ -443,6 +443,30 @@ def delay(max_duration=0.5):
     return process
 
 
+def allpass(max_duration=0.1):
+    buf = cfilters.init_ring_buf(sps(max_duration))
+    result = np.zeros(BUFSIZE, dtype=np.float32)
+
+    def process(sig, delay, gain):
+        cfilters.allpass(buf, result, sig, sps(delay/1000), gain)
+        return result
+
+    return process
+
+
+def reverb(max_duration=0.5):
+    buf_a = cfilters.init_ring_buf(sps(max_duration))
+    buf_b = cfilters.init_ring_buf(sps(max_duration))
+    result = np.zeros(BUFSIZE, dtype=np.float32)
+
+    def process(sig, delay, feedback):
+        delay_b = delay*1.618
+        cfilters.revmix(buf_a, buf_b, result, sig, sps(delay/1000), sps(delay_b/1000), feedback)
+        return result
+
+    return process
+
+
 class Buffer:
     def __init__(self, duration, dtype=np.float32):
         self.length = sps(duration)
