@@ -1,15 +1,22 @@
-import numpy as np
-from . _cfilters import ffi, lib
+from typing import Any
 
-def addr(arr, t="float[]"):
+import numpy as np
+
+from ..types import SampleBuf
+from ._cfilters import ffi as ffi  # type: ignore[import-not-found]
+from ._cfilters import lib as lib
+
+
+def addr(arr: np.ndarray[tuple[int], np.dtype[Any]], t: str = 'float[]') -> Any:
     return ffi.from_buffer(t, arr)
+
 
 dcfilter = lib.dcfilter
 lowpass = lib.lowpass
 delay_process = lib.delay_process
 
 
-def init_ring_buf(length):
+def init_ring_buf(length: int) -> tuple[Any, SampleBuf]:
     bits = length.bit_length()
     length = 1 << bits
 
@@ -23,28 +30,46 @@ def init_ring_buf(length):
     return buf, data
 
 
-def delwrite(buf, data):
+def delwrite(buf: tuple[Any, SampleBuf], data: SampleBuf) -> None:
     lib.delwrite(buf[0], addr(data), len(data))
 
 
-def delmix(buf, dst, src, delay, feedback):
+def delmix(
+    buf: tuple[Any, SampleBuf],
+    dst: SampleBuf,
+    src: SampleBuf,
+    delay: np.ndarray[tuple[int], np.dtype[np.int32]],
+    feedback: float,
+) -> SampleBuf:
     lib.delmix(buf[0], addr(dst), addr(src), len(src), addr(delay, 'int32_t[]'), feedback)
     return dst
 
 
-def allpass(buf, dst, src, delay, gain):
+def allpass(
+    buf: tuple[Any, SampleBuf],
+    dst: SampleBuf,
+    src: SampleBuf,
+    delay: int,
+    gain: float,
+) -> SampleBuf:
     lib.allpass(buf[0], addr(dst), addr(src), len(src), delay, gain)
     return dst
 
 
-def revmix(buf_a, buf_b, dst, src, delay_a, delay_b, feedback):
-    lib.revmix(
-        buf_a[0], buf_b[0], addr(dst), addr(src), len(src), delay_a, delay_b, feedback
-    )
+def revmix(
+    buf_a: tuple[Any, SampleBuf],
+    buf_b: tuple[Any, SampleBuf],
+    dst: SampleBuf,
+    src: SampleBuf,
+    delay_a: int,
+    delay_b: int,
+    feedback: float,
+) -> SampleBuf:
+    lib.revmix(buf_a[0], buf_b[0], addr(dst), addr(src), len(src), delay_a, delay_b, feedback)
     return dst
 
 
-def shold(dst, src, value, prev):
+def shold(dst: SampleBuf, src: SampleBuf, value: float, prev: float) -> SampleBuf:
     lib.shold(addr(dst), addr(src), len(src), value, prev)
     return dst
 
@@ -57,7 +82,13 @@ STAGE_SUSTAIN = 4
 STAGE_RELEASE = 5
 
 
-def env_init(srate, last=0.0, rise_k=-2.0, fall_k=4.0, glide=10.0):
+def env_init(
+    srate: int,
+    last: float = 0.0,
+    rise_k: float = -2.0,
+    fall_k: float = 4.0,
+    glide: float = 10.0,
+) -> Any:
     state = ffi.new('env_state *')
     state.srate = srate
     state.stage = STAGE_OFF

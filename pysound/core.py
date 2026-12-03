@@ -1,16 +1,16 @@
-from dataclasses import dataclass
-from typing import Any, Protocol
-
 import math
 import random
 import time
 import wave
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from typing import Any, Protocol, cast, overload
 
 import numpy as np
 
 from . import cfilters
+from .types import SampleBuf
 from .cfilters import addr
-
 
 # FREQ = 44100
 FREQ = 48000
@@ -31,7 +31,36 @@ class Tempo(Protocol):
     tempo: float
 
 
-def choicer(values):
+class ADSREnvelope(Protocol):
+    active: bool
+    last: float
+
+    def __call__(
+        self,
+        attack: float,
+        decay: float,
+        sustain: float,
+        release: float,
+        hold: float = 0.0,
+    ) -> SampleBuf: ...
+
+    def stop(self, wait_decay: bool | None = None) -> None: ...
+
+    def trigger(self) -> None: ...
+
+
+class AHREnvelope(Protocol):
+    active: bool
+    last: float
+
+    def __call__(self, attack: float, hold: float, release: float) -> SampleBuf: ...
+
+    def stop(self, wait_decay: bool | None = None) -> None: ...
+
+    def trigger(self) -> None: ...
+
+
+def choicer[T](values: Iterable[T]) -> Iterator[T]:
     values = list(values)
     last = None
     while True:
@@ -42,38 +71,41 @@ def choicer(values):
         last = values[-1]
 
 
-def mtof(num):
-    return 440 * 2 ** ((num-69)/12)
+def mtof(num: float) -> float:
+    return 440 * 2 ** ((num - 69) / 12)
 
 
-def sinsum(steps, partials):
+def sinsum(steps: int, partials: Iterable[float]) -> tuple[SampleBuf, SampleBuf]:
     x = np.linspace(0, 1, steps, endpoint=False, dtype=np.float32)
-    y = 0
+    y = np.zeros(steps, dtype=np.float32)
     for p, v in enumerate(partials, 1):
-        y = y + v * np.sin(x*tau*p)
+        y = cast(SampleBuf, y + v * np.sin(x * tau * p))
     y /= np.max(y)
     return x, y
 
+
 sin_partials = [1]
-saw_partials = lambda n: [1/i for i in range(1, n+1)]
-tri_partials = lambda n: [((-1)**((i-1)/2)) * 1/i**2 if i%2 else 0 for i in range(1, n+1)]
-square_partials = lambda n: [1/i if i%2 else 0 for i in range(1, n+1)]
+saw_partials = lambda n: [1 / i for i in range(1, n + 1)]
+tri_partials = lambda n: [
+    ((-1) ** ((i - 1) / 2)) * 1 / i**2 if i % 2 else 0 for i in range(1, n + 1)
+]
+square_partials = lambda n: [1 / i if i % 2 else 0 for i in range(1, n + 1)]
 
 sin_t = sinsum(2048, sin_partials)
 
 
-def phasor_apply(sig, table):
+def phasor_apply(sig: SampleBuf, table: tuple[SampleBuf, SampleBuf]) -> SampleBuf:
     return np.interp(sig, *table).astype(np.float32)
 
 
 class phasor:
-    def __init__(self, phase=0, srate=FREQ):
+    def __init__(self, phase: float = 0.0, srate: int = FREQ) -> None:
         self.phase = phase
         self.srate = srate
         self.fdelta = ensure_buf(0)
         self.sig = ensure_buf(0)
 
-    def __call__(self, freq):
+    def __call__(self, freq: float | SampleBuf) -> SampleBuf:
         f = self.fdelta
         if type(freq) in (int, float, np.float64):
             f[:] = freq / self.srate
@@ -84,29 +116,56 @@ class phasor:
         return self.sig
 
 
-def shold(value=0, prev=0):
-    def process(sig, phase):
+def shold(value: float = 0.0, prev: float = 0.0) -> Callable[[SampleBuf, SampleBuf], SampleBuf]:
+    def process(sig: SampleBuf, phase: SampleBuf) -> SampleBuf:
         nonlocal value, prev
         result = cfilters.shold(sig, phase, value, prev)
         value = result[-1]
         prev = phase[-1]
         return result
+
     return process
 
 
 class osc:
-    def __init__(self, table, phase=0, freq=FREQ, p=None):
+    def __init__(
+        self,
+        table: tuple[SampleBuf, SampleBuf],
+        phase: float = 0.0,
+        freq: int = FREQ,
+        p: phasor | None = None,
+    ) -> None:
         self.phasor = p or phasor(phase, freq)
         self.table = table
 
-    def __call__(self, freq):
+    def __call__(self, freq: float | SampleBuf) -> SampleBuf:
         return np.interp(self.phasor(freq), *self.table).astype(np.float32)
 
-    def reset(self, phase=0.0):
+    def reset(self, phase: float = 0.0) -> None:
         self.phasor.phase = phase
 
 
-def ensure_buf(value, dtype=np.float32, size=None, out=None):
+@overload
+def ensure_buf(
+    value: float | np.float32 | np.float64 | SampleBuf,
+    dtype: type[np.float32] = np.float32,
+    size: int | None = None,
+    out: SampleBuf | None = None,
+) -> SampleBuf: ...
+
+
+@overload
+def ensure_buf(
+    value: float | np.ndarray[tuple[int], np.dtype[np.int32]],
+    dtype: type[np.int32],
+    size: int | None = None,
+    out: np.ndarray[tuple[int], np.dtype[np.int32]] | None = None,
+) -> np.ndarray[tuple[int], np.dtype[np.int32]]: ...
+
+
+def ensure_buf(
+    value: Any, dtype: Any = np.float32, size: int | None = None, out: Any = None
+) -> Any:
     if type(value) in (int, float, np.float64, np.float32):
         if out is not None:
             out[:] = value
@@ -115,53 +174,62 @@ def ensure_buf(value, dtype=np.float32, size=None, out=None):
     return value
 
 
-def pass_buf(buf):
+def pass_buf(buf: SampleBuf | None) -> SampleBuf:
     if buf is None:
         buf = np.full(BUFSIZE, 0, dtype=np.float32)
     return buf
 
 
-def square():
+def square() -> Callable[[float | SampleBuf, float | SampleBuf], SampleBuf]:
     o = phasor()
-    def sig(f, duty):
+
+    def sig(f: float | SampleBuf, duty: float | SampleBuf) -> SampleBuf:
         return (o(f) > ensure_buf(duty)).astype(np.float32) * 2.0 - 1.0
+
     return sig
 
 
-def noise():
+def noise() -> SampleBuf:
     return np.random.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0
 
 
-def seed_noise(seed=None):
+def seed_noise(seed: int | None = None) -> Callable[[], SampleBuf]:
     state = np.random.RandomState(seed)
-    def process():
+
+    def process() -> SampleBuf:
         return state.rand(BUFSIZE).astype(np.float32) * 2.0 - 1.0
+
     return process
 
 
-def seed_noise2(seed=None):
+def seed_noise2(seed: int | None = None) -> Callable[[], SampleBuf]:
     state = np.random.RandomState(seed)
-    def process():
+
+    def process() -> SampleBuf:
         return (state.rand(BUFSIZE).astype(np.float32) > 0.5) * 2.0 - 1.0
+
     return process
 
 
-def line(last=0):
+def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
     e = np.full(BUFSIZE, 0, dtype=np.float32)
     samples = 0
     cnt = 0
 
-    def pgen(value, duration):
+    def pgen(value: float, duration: float) -> SampleBuf:
         nonlocal last, e, samples, cnt
         if value != last:
             samples = 0
             cnt = sps(duration / 1000)
-            e = np.concatenate([
-                np.linspace(last, value, cnt, endpoint=False, dtype=np.float32),
-                np.full(BUFSIZE, value, dtype=np.float32)])
+            e = np.concatenate(
+                [
+                    np.linspace(last, value, cnt, endpoint=False, dtype=np.float32),
+                    np.full(BUFSIZE, value, dtype=np.float32),
+                ]
+            )
 
         if samples < cnt:
-            result = e[samples:samples+BUFSIZE]
+            result = e[samples : samples + BUFSIZE]
         else:
             result = e[-BUFSIZE:]
 
@@ -183,17 +251,19 @@ class Voice:
 
 
 class mono:
-    def __init__(self, ctl, synth, retrigger=True):
+    def __init__(
+        self, ctl: Any, synth: Callable[[Any, Voice], Any], retrigger: bool = True
+    ) -> None:
         self.ctl = ctl
         self.params = Voice(freq=1, mnote=1)
         self.gen = ensure_gen(synth(ctl, self.params))
         self.params.env.stop(False)
-        self.mnote = None
+        self.mnote: int | None = None
         self.vol_line = line()
-        self.stack = []
+        self.stack: list[tuple[int, float]] = []
         self.retrigger = retrigger
 
-    def note_on(self, _channel, mnote, volume):
+    def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
         if self.mnote is not None:
             self.stack.append((self.mnote, self.params.volume))
         self.mnote = mnote
@@ -203,7 +273,7 @@ class mono:
         if not self.stack or self.retrigger:
             self.params.env.trigger()
 
-    def remove(self, _channel, mnote):
+    def remove(self, _channel: Any, mnote: int) -> None:
         if mnote != self.mnote:
             self.stack = [(note, volume) for note, volume in self.stack if note != mnote]
             return
@@ -220,61 +290,66 @@ class mono:
 
     note_off = remove
 
-    def __call__(self, result=None):
+    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
         result = pass_buf(result)
-        data = self.gen()
+        data = cast(SampleBuf, self.gen())
         result += data * self.vol_line(self.params.volume, 10) * getattr(self.ctl, 'volume', 1.0)
         return result
 
 
-def ensure_gen(thing):
+def ensure_gen(
+    thing: Iterator[SampleBuf] | Callable[[], SampleBuf | None],
+) -> Callable[[], SampleBuf | None]:
     if hasattr(thing, '__iter__'):
-        def gen():
-            return next(thing, None)
+        iterator = cast(Iterator[SampleBuf], thing)
+
+        def gen() -> SampleBuf | None:
+            return next(iterator, None)
+
         return gen
     return thing
 
 
 class menv:
-    def __init__(self, *envs):
+    def __init__(self, *envs: Any) -> None:
         self._envs = envs
 
-    def stop(self, wait_decay=None):
+    def stop(self, wait_decay: bool | None = None) -> None:
         for e in self._envs:
             e.stop(wait_decay)
 
     @property
-    def active(self):
+    def active(self) -> bool:
         return any(it.active for it in self._envs)
 
 
 class poly:
-    def __init__(self, ctl, synth):
+    def __init__(self, ctl: Any, synth: Callable[[Any, Voice], Any]) -> None:
         self.ctl = ctl
         self.synth = synth
-        self.gens = {}
+        self.gens: dict[Any, tuple[Voice, Callable[[], SampleBuf | None]]] = {}
 
-    def note_on(self, _channel, mnote, volume):
+    def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
         params = Voice(mnote=mnote, freq=mtof(mnote), volume=volume)
         gen = ensure_gen(self.synth(self.ctl, params))
         self.gens[mnote] = params, gen
 
-    def note_off(self, _channel, mnote):
+    def note_off(self, _channel: Any, mnote: int) -> None:
         if mnote in self.gens:
             v = self.gens.pop(mnote)
             v[0].env.stop()
             self.gens[v[1]] = v
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.gens)
 
-    def __call__(self, result=None):
+    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
         toremove = []
         result = pass_buf(result)
 
         for key, (p, g) in self.gens.items():
             if p.env.active:
-                data = g()
+                data = cast(SampleBuf, g())
                 result += data * p.volume * getattr(self.ctl, 'volume', 1.0)
             else:
                 toremove.append(key)
@@ -286,32 +361,32 @@ class poly:
 
 
 class Player:
-    def __init__(self):
-        self.channels = {}
+    def __init__(self) -> None:
+        self.channels: dict[int, Any] = {}
 
-    def set_voice(self, channel, env_synth):
+    def set_voice(self, channel: int, env_synth: Any) -> None:
         self.channels[channel] = env_synth
 
-    def note_on(self, channel, mnote, volume):
+    def note_on(self, channel: int, mnote: int, volume: float) -> None:
         self.channels[channel].note_on(channel, mnote, volume)
 
-    def note_off(self, channel, mnote):
+    def note_off(self, channel: int, mnote: int) -> None:
         try:
             self.channels[channel].note_off(channel, mnote)
         except KeyError:
             pass
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.channels)
 
-    def __call__(self, result=None):
+    def __call__(self, result: SampleBuf | None = None) -> SampleBuf:
         result = pass_buf(result)
         for es in self.channels.values():
             result = es(result)
         return result
 
 
-def midi_player(ctl, player):
+def midi_player(ctl: Any, player: Player) -> None:
     notes = ctl['midi_notes']
     while notes:
         etype, (ch, note, velocity) = notes.popleft()
@@ -322,92 +397,114 @@ def midi_player(ctl, player):
             player.note_on(ch, note, velocity / 127)
 
 
-def kbd_player(channel=0, octave=4, volume=1.0):
+def kbd_player(
+    channel: int = 0,
+    octave: int = 4,
+    volume: float = 1.0,
+) -> Callable[[Any, Player], None]:
     from . import keys
-    state = set()
 
-    def step(ctl, player):
+    state: set[Any] = set()
+
+    def step(ctl: Any, player: Player) -> None:
         nonlocal state
         old_state = set(state)
         pressed = set(it for it in getattr(ctl, 'keys', []) if it in keys.KEYNOTES)
         state = pressed
 
         for key in old_state - pressed:
-            player.note_off(channel, 12*octave + keys.KEYNOTES[key])
+            player.note_off(channel, 12 * octave + keys.KEYNOTES[key])
 
         for key in pressed - old_state:
-            player.note_on(channel, 12*octave + keys.KEYNOTES[key], volume)
+            player.note_on(channel, 12 * octave + keys.KEYNOTES[key], volume)
 
     return step
 
 
-def fft_plot(signal, window=2048, crop=0):
-    return np.fft.rfftfreq(window, 1/FREQ)[crop:], 2/window*np.abs(np.fft.rfft(signal, window))[crop:]
+def fft_plot(signal: SampleBuf, window: int = 2048, crop: int = 0) -> tuple[Any, Any]:
+    return np.fft.rfftfreq(window, 1 / FREQ)[crop:], 2 / window * np.abs(
+        np.fft.rfft(signal, window)
+    )[crop:]
 
 
-def open_wav(fname, fmt=3):
-    wave.WAVE_FORMAT_PCM = fmt  # float
+def open_wav(fname: str, fmt: int = 3) -> wave.Wave_write:
+    wave.WAVE_FORMAT_PCM = fmt  # type: ignore[misc]  # float
     f = wave.open(fname, 'wb')
     f.setnchannels(1)
-    f.setsampwidth(4 if fmt==3 else 2)
+    f.setsampwidth(4 if fmt == 3 else 2)
     f.setframerate(FREQ)
     return f
 
 
-def scream(fn):
-    def inner(*args, **kwargs):
+def scream(fn: Callable[..., Any]) -> Callable[..., Any]:
+    def inner(*args: Any, **kwargs: Any) -> Any:
         try:
             return fn(*args, **kwargs)
         except:
             import traceback
+
             traceback.print_exc()
+
     return inner
 
 
-def fps(duration=1):
+def fps(duration: float = 1.0) -> int:
     return int(duration * FREQ / BUFSIZE)
 
 
-def sps(duration=1):
+def sps(duration: float = 1.0) -> int:
     return int(duration * FREQ)
 
 
-def poly_saw():
+def poly_saw() -> Callable[..., SampleBuf]:
     result = ensure_buf(0)
-    def sgen(phasor, *args):
-        cfilters.lib.poly_saw(addr(result), addr(phasor.sig), addr(phasor.fdelta), len(result))
+
+    def sgen(p: phasor, *args: Any) -> SampleBuf:
+        cfilters.lib.poly_saw(addr(result), addr(p.sig), addr(p.fdelta), len(result))
         return result
+
     return sgen
 
 
-def poly_square():
+def poly_square() -> Callable[..., SampleBuf]:
     result = ensure_buf(0)
     pwbuf = ensure_buf(0)
-    def sgen(phasor, pw=0.0):
+
+    def sgen(p: phasor, pw: float | SampleBuf = 0.0) -> SampleBuf:
         pw = ensure_buf(np.clip(pw, 0.0, 0.45), out=pwbuf)
-        cfilters.lib.poly_square(addr(result), addr(phasor.sig), addr(phasor.fdelta), addr(pw), len(result))
+        cfilters.lib.poly_square(addr(result), addr(p.sig), addr(p.fdelta), addr(pw), len(result))
         return result
+
     return sgen
 
 
-def make_filter(fn, scount):
-    def filter_constructor():
+def make_filter(
+    fn: Any,
+    scount: int,
+) -> Callable[[], Callable[[SampleBuf, float | SampleBuf, float], SampleBuf]]:
+    def filter_constructor() -> Callable[[SampleBuf, float | SampleBuf, float], SampleBuf]:
         result = np.empty(BUFSIZE, dtype=np.float32)
         state = np.zeros(scount + 1, dtype=np.float32)
         state[0] = FREQ
         ra = addr(result)
         sa = addr(state)
 
-        def sig(data, cutoff, resonance=0):
+        def sig(
+            data: SampleBuf,
+            cutoff: float | SampleBuf,
+            resonance: float = 0.0,
+        ) -> SampleBuf:
             alpha = ensure_buf(cutoff)
             fn(ra, addr(data), len(data), addr(alpha), resonance, sa)
             return result
 
         return sig
+
     return filter_constructor
 
 
 lowpass_orig = make_filter(cfilters.lib.lowpass, 2)
+
 
 class filters:
     bqlp = make_filter(cfilters.lib.bqlp, 4)
@@ -418,14 +515,14 @@ class filters:
     lowpass = lowpass_orig
 
 
-def dcfilter(cutoff=20):
-    r = 1 - (math.pi*2 * cutoff / FREQ)
+def dcfilter(cutoff: float = 20.0) -> Callable[[SampleBuf], SampleBuf]:
+    r = 1 - (math.pi * 2 * cutoff / FREQ)
     result = np.empty(BUFSIZE, dtype=np.float32)
     state = np.zeros(2, dtype=np.float32)
     ra = addr(result)
     sa = addr(state)
 
-    def sig(data):
+    def sig(data: SampleBuf) -> SampleBuf:
         # print(state, sa[0], sa[1])
         cfilters.dcfilter(ra, addr(data), len(data), sa, r)
         return result
@@ -433,60 +530,76 @@ def dcfilter(cutoff=20):
     return sig
 
 
-def delay(max_duration=0.5):
+def delay(
+    max_duration: float = 0.5,
+) -> Callable[
+    [SampleBuf, float | np.ndarray[tuple[int], np.dtype[np.int32]], float],
+    SampleBuf,
+]:
     buf = cfilters.init_ring_buf(sps(max_duration))
     result = np.zeros(BUFSIZE, dtype=np.float32)
-    def process(sig, delay, feedback):
+
+    def process(
+        sig: SampleBuf,
+        delay: float | np.ndarray[tuple[int], np.dtype[np.int32]],
+        feedback: float,
+    ) -> SampleBuf:
         shift = ensure_buf(delay, np.int32)
         cfilters.delmix(buf, result, sig, shift, feedback)
         return result
+
     return process
 
 
-def allpass(max_duration=0.1):
+def allpass(max_duration: float = 0.1) -> Callable[[SampleBuf, float, float], SampleBuf]:
     buf = cfilters.init_ring_buf(sps(max_duration))
     result = np.zeros(BUFSIZE, dtype=np.float32)
 
-    def process(sig, delay, gain):
-        cfilters.allpass(buf, result, sig, sps(delay/1000), gain)
+    def process(sig: SampleBuf, delay: float, gain: float) -> SampleBuf:
+        cfilters.allpass(buf, result, sig, sps(delay / 1000), gain)
         return result
 
     return process
 
 
-def reverb(max_duration=0.5):
+def reverb(max_duration: float = 0.5) -> Callable[[SampleBuf, float, float], SampleBuf]:
     buf_a = cfilters.init_ring_buf(sps(max_duration))
     buf_b = cfilters.init_ring_buf(sps(max_duration))
     result = np.zeros(BUFSIZE, dtype=np.float32)
 
-    def process(sig, delay, feedback):
-        delay_b = delay*1.618
-        cfilters.revmix(buf_a, buf_b, result, sig, sps(delay/1000), sps(delay_b/1000), feedback)
+    def process(sig: SampleBuf, delay: float, feedback: float) -> SampleBuf:
+        delay_b = delay * 1.618
+        cfilters.revmix(buf_a, buf_b, result, sig, sps(delay / 1000), sps(delay_b / 1000), feedback)
         return result
 
     return process
 
 
 class Buffer:
-    def __init__(self, duration, dtype=np.float32):
+    def __init__(self, duration: float, dtype: Any = np.float32) -> None:
         self.length = sps(duration)
-        self.buf = ensure_buf(0, dtype=dtype, size=self.length*2)
+        self.buf: np.ndarray[tuple[int], np.dtype[Any]] = ensure_buf(
+            0, dtype=dtype, size=self.length * 2
+        )
         self.pos = 0
 
-    def write(self, data):
+    def write(self, data: np.ndarray[tuple[int], np.dtype[Any]]) -> None:
         dlen = len(data)
         assert dlen <= self.length
         p2 = self.pos + self.length
-        self.buf[self.pos:self.pos+dlen] = data
-        if p2+dlen >= self.length*2:
-            rest = (p2 + dlen + 1) % (self.length*2)
-            self.buf[p2:p2+dlen-rest] = data[:-rest]
+        self.buf[self.pos : self.pos + dlen] = data
+        if p2 + dlen >= self.length * 2:
+            rest = (p2 + dlen + 1) % (self.length * 2)
+            self.buf[p2 : p2 + dlen - rest] = data[:-rest]
             self.buf[:rest] = data[-rest:]
         else:
-            self.buf[p2:p2+dlen] = data
+            self.buf[p2 : p2 + dlen] = data
         self.pos = (self.pos + dlen) % self.length
 
-    def get(self, duration=None):
+    def get(
+        self,
+        duration: float | None = None,
+    ) -> np.ndarray[tuple[int], np.dtype[Any]]:
         if duration:
             size = sps(duration)
             assert size <= self.length
@@ -494,18 +607,18 @@ class Buffer:
             size = self.length
 
         p = (self.pos - size) % self.length
-        return self.buf[p:p+size]
+        return self.buf[p : p + size]
 
 
 def env_adsr(
-    last=0.0,
-    stopped=False,
-    wait_decay=False,
-    stop=0,
-    rise_k=1.0,
-    fall_k=1.0,
-    glide=10,
-):
+    last: float = 0.0,
+    stopped: bool = False,
+    wait_decay: bool = False,
+    stop: int = 0,
+    rise_k: float = 1.0,
+    fall_k: float = 1.0,
+    glide: float = 10.0,
+) -> ADSREnvelope:
     gwait_decay = wait_decay
     state = cfilters.env_init(FREQ, last, rise_k, fall_k, glide)
     state.stop = stop
@@ -515,19 +628,27 @@ def env_adsr(
     zero = np.zeros(BUFSIZE, dtype=np.float32)
     result = np.zeros(BUFSIZE, dtype=np.float32)
 
-    def sgen(attack, decay, sustain, release, hold=0.0):
+    def sgen(
+        attack: float,
+        decay: float,
+        sustain: float,
+        release: float,
+        hold: float = 0.0,
+    ) -> SampleBuf:
         if state.stage == cfilters.STAGE_OFF:
-            sgen.active = False
+            sgen.active = False  # type: ignore[attr-defined]
             return zero
 
-        cfilters.lib.env_adsr_exp(addr(result), BUFSIZE, state, attack, hold, decay, sustain, release)
-        sgen.active = state.stage != cfilters.STAGE_OFF
-        sgen.last = state.last
+        cfilters.lib.env_adsr_exp(
+            addr(result), BUFSIZE, state, attack, hold, decay, sustain, release
+        )
+        sgen.active = state.stage != cfilters.STAGE_OFF  # type: ignore[attr-defined]
+        sgen.last = state.last  # type: ignore[attr-defined]
         return result
 
-    sgen.active = not stopped
+    sgen.active = not stopped  # type: ignore[attr-defined]
 
-    def do_stop(wait_decay=None):
+    def do_stop(wait_decay: bool | None = None) -> None:
         if wait_decay is None:
             wait_decay = gwait_decay
 
@@ -536,34 +657,46 @@ def env_adsr(
 
         state.stop = 1 if wait_decay else 2
 
-    def do_trigger():
-        sgen.active = True
+    def do_trigger() -> None:
+        sgen.active = True  # type: ignore[attr-defined]
         state.stage = cfilters.STAGE_ATTACK
         state.elapsed = 0
         state.stop = stop
 
-    sgen.stop = do_stop
-    sgen.trigger = do_trigger
-    return sgen
+    sgen.stop = do_stop  # type: ignore[attr-defined]
+    sgen.trigger = do_trigger  # type: ignore[attr-defined]
+    return cast(ADSREnvelope, sgen)
 
 
-def env_ahr(last=0.0, rise_k=1, fall_k=1, glide=10.0):
+def env_ahr(
+    last: float = 0.0,
+    rise_k: float = 1.0,
+    fall_k: float = 1.0,
+    glide: float = 10.0,
+) -> AHREnvelope:
     gen = env_adsr(last, stop=2, rise_k=rise_k, fall_k=fall_k, glide=glide)
 
-    def sgen(attack, hold, release):
+    def sgen(attack: float, hold: float, release: float) -> SampleBuf:
         result = gen(attack, 0.0, 0.0, release, hold=hold)
-        sgen.active = gen.active
-        sgen.last = gen.last
+        sgen.active = gen.active  # type: ignore[attr-defined]
+        sgen.last = gen.last  # type: ignore[attr-defined]
         return result
 
-    sgen.active = gen.active
-    sgen.stop = gen.stop
-    sgen.trigger = gen.trigger
-    return sgen
+    sgen.active = gen.active  # type: ignore[attr-defined]
+    sgen.stop = gen.stop  # type: ignore[attr-defined]
+    sgen.trigger = gen.trigger  # type: ignore[attr-defined]
+    return cast(AHREnvelope, sgen)
 
 
-def play(ctl, gen, dist_cb=None, wavfile=None, stop=None):
-    import sounddevice as sd
+def play(
+    ctl: MasterVolume,
+    gen: Iterator[SampleBuf] | Callable[[], SampleBuf | None],
+    dist_cb: Callable[[], None] | None = None,
+    wavfile: Any = None,
+    stop: Any = None,
+) -> None:
+    import sounddevice as sd  # type: ignore[import-untyped]
+
     s = sd.OutputStream(FREQ, 0, 'default', 1, dtype='float32', latency=0.03)
     dc = dcfilter()
 
@@ -591,16 +724,23 @@ def play(ctl, gen, dist_cb=None, wavfile=None, stop=None):
     s.stop()
 
 
-def play_sdl(ctl, gen, dist_cb=None, wavfile=None, stop=None):
+def play_sdl(
+    ctl: MasterVolume,
+    gen: Iterator[SampleBuf],
+    dist_cb: Callable[[], None] | None = None,
+    wavfile: Any = None,
+    stop: Any = None,
+) -> None:
     from ctypes import byref, memmove
+
     import sdl2
 
     cnt = 0
-    max_p = 0
+    max_p = 0.0
     dc = dcfilter()
     lastbuf = Buffer(3.0, dtype=np.int16)
 
-    def handle_sound(_userdata, stream, length):
+    def handle_sound(_userdata: Any, stream: Any, length: int) -> None:
         nonlocal cnt, max_p
         s = time.perf_counter()
 
@@ -618,24 +758,26 @@ def play_sdl(ctl, gen, dist_cb=None, wavfile=None, stop=None):
 
         frame[frame > 0.99] = 0.99
         frame[frame < -0.99] = -0.99
-        frame = (frame * 32767).astype(np.int16)
+        pcm_frame = (frame * 32767).astype(np.int16)
 
-        memmove(stream, frame.ctypes.data, length)
+        memmove(stream, pcm_frame.ctypes.data, length)
 
-        lastbuf.write(frame)
+        lastbuf.write(pcm_frame)
         if wavfile:
-            wavfile.writeframesraw(frame)
+            wavfile.writeframesraw(pcm_frame)
 
         dur = time.perf_counter() - s
         if dur > max_p:
             max_p = dur
 
     sdl2.SDL_Init(sdl2.SDL_INIT_AUDIO)
-    spec = sdl2.SDL_AudioSpec(FREQ, sdl2.AUDIO_S16LSB, 1, BUFSIZE, sdl2.SDL_AudioCallback(handle_sound))
+    spec = sdl2.SDL_AudioSpec(
+        FREQ, sdl2.AUDIO_S16LSB, 1, BUFSIZE, sdl2.SDL_AudioCallback(handle_sound)
+    )
     target = sdl2.SDL_AudioSpec(0, 0, 0, 0)
     dev = sdl2.SDL_OpenAudioDevice(None, 0, byref(spec), byref(target), 0)
     assert target.freq == FREQ, target.freq
-    assert target.size == BUFSIZE*2, target.size
+    assert target.size == BUFSIZE * 2, target.size
 
     sdl2.SDL_PauseAudioDevice(dev, 0)
 
@@ -652,10 +794,16 @@ def play_sdl(ctl, gen, dist_cb=None, wavfile=None, stop=None):
         dw.writeframesraw(lastbuf.get())
 
 
-def render_to_file(fname, ctl, gen, duration):
+def render_to_file(
+    fname: str,
+    ctl: MasterVolume,
+    gen: Iterator[SampleBuf],
+    duration: float,
+) -> None:
     with open_wav(fname) as f:
         for _ in range(fps(duration)):
-            frame = next(gen, None) * ctl.master_volume
+            frame = next(gen, None)
             if frame is None:
                 break
+            frame *= ctl.master_volume
             f.writeframes(frame)

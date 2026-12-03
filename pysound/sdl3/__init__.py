@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import NewType
 
-from ._sdl3 import ffi as ffi
+from ._sdl3 import ffi as ffi  # type: ignore[import-not-found]
 from ._sdl3 import lib as _lib
 
 SDL_Window = NewType('SDL_Window', object)
