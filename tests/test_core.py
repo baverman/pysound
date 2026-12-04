@@ -20,7 +20,21 @@ def test_reverb_cross_feedback() -> None:
 
     result = effect(signal, 2, 0.5)
 
-    assert result[:9].tolist() == [0, 0, 0.5, 0.5, 0, 0, 0, -0.125, -0.125]
+    assert result.shape == (2, core.BUFSIZE)
+    assert result[0][:9].tolist() == [0, 0, 1, 0, 0, 0.5, 0, -0.25, 0]
+    assert result[1][:9].tolist() == [0, 0, 0, 1, 0, -0.5, 0, 0, -0.25]
+
+
+def test_reverb_channels_stay_separate() -> None:
+    effect = core.reverb(0.01)
+    stereo = core.pass_buf(None, 2)
+    stereo[1, 0] = 1
+
+    result = effect(stereo, 2, 0.5).copy()
+
+    assert result.shape == (2, core.BUFSIZE)
+    assert result[0][:11].tolist() == [0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, -0.125]
+    assert result[1][:11].tolist() == [0, 0, 0, 1, 0, 0, 0, 0, -0.25, 0, 0]
 
 
 def test_allpass() -> None:

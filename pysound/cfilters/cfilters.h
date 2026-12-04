@@ -37,8 +37,8 @@ void allpass(struct ring_buf *buf, float dst[], const float src[], int length,
              int32_t delay_samples, float gain);
 
 void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
-            float dst[], const float src[], int length,
-            int32_t delay_a, int32_t delay_b, float feedback);
+            float dst_l[], float dst_r[], const float src_l[], const float src_r[],
+            int length, int32_t delay_a, int32_t delay_b, float feedback);
 
 void shold(float dst[], const float phase[], size_t n, float value, float prev);
 

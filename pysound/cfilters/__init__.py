@@ -1,7 +1,7 @@
 from typing import Any
 
 from .. import numpy as np
-from ..types import SampleBuf
+from ..types import AudioBuf, SampleBuf
 from ._cfilters import ffi as ffi  # type: ignore[import-not-found]
 from ._cfilters import lib as lib
 
@@ -58,13 +58,25 @@ def allpass(
 def revmix(
     buf_a: tuple[Any, SampleBuf],
     buf_b: tuple[Any, SampleBuf],
-    dst: SampleBuf,
-    src: SampleBuf,
+    dst: AudioBuf,
+    src_l: SampleBuf,
+    src_r: SampleBuf,
     delay_a: int,
     delay_b: int,
     feedback: float,
-) -> SampleBuf:
-    lib.revmix(buf_a[0], buf_b[0], addr(dst), addr(src), len(src), delay_a, delay_b, feedback)
+) -> AudioBuf:
+    lib.revmix(
+        buf_a[0],
+        buf_b[0],
+        addr(dst[0]),
+        addr(dst[1]),
+        addr(src_l),
+        addr(src_r),
+        len(src_l),
+        delay_a,
+        delay_b,
+        feedback,
+    )
     return dst
 
 

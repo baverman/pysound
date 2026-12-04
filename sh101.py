@@ -20,7 +20,7 @@ from pysound import (
     square_partials,
 )
 from pysound.gui import VScale, field, invpow2, pow2
-from pysound.types import SampleBuf
+from pysound.types import AudioBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
@@ -168,7 +168,7 @@ def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
     return sgen
 
 
-def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], SampleBuf]:
+def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], AudioBuf]:
     env = ps.env_adsr(wait_decay=True)
     params.env = env
 
@@ -181,7 +181,7 @@ def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], SampleBuf]:
     rvr = ps.reverb(5)
     ap = ps.allpass(0.1)
 
-    def gen() -> SampleBuf:
+    def gen() -> AudioBuf:
         base_freq = params.freq * RANGES[int(ctl.vco.octave)]
         freq: float | SampleBuf = base_freq
         if ctl.vco.porta > 0:

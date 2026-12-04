@@ -135,19 +135,21 @@ void allpass(struct ring_buf *buf, float dst[], const float src[], int length,
 }
 
 void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
-            float dst[], const float src[], int length,
-            int32_t delay_a, int32_t delay_b, float feedback) {
+            float dst_l[], float dst_r[], const float src_l[], const float src_r[],
+            int length, int32_t delay_a, int32_t delay_b, float feedback) {
     int start_a = buf_a->start;
     int start_b = buf_b->start;
     size_t mask_a = buf_a->length_mask;
     size_t mask_b = buf_b->length_mask;
     for(int i=0; i < length; i++) {
-        float input = src[i];
+        float input_l = src_l[i];
+        float input_r = src_r[i];
         float a = buf_a->data[(start_a + i - delay_a) & mask_a];
         float b = buf_b->data[(start_b + i - delay_b) & mask_b];
-        dst[i] = (a + b) * 0.5f;
-        buf_a->data[(start_a + i) & mask_a] = input + b * feedback;
-        buf_b->data[(start_b + i) & mask_b] = input - a * feedback;
+        dst_l[i] = a;
+        dst_r[i] = b;
+        buf_a->data[(start_a + i) & mask_a] = input_l + b * feedback;
+        buf_b->data[(start_b + i) & mask_b] = input_r - a * feedback;
     }
     buf_a->start = (buf_a->start + length) & mask_a;
     buf_b->start = (buf_b->start + length) & mask_b;

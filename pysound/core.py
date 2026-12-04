@@ -633,14 +633,26 @@ def allpass(max_duration: float = 0.1) -> Callable[[SampleBuf, float, float], Sa
     return process
 
 
-def reverb(max_duration: float = 0.5) -> Callable[[SampleBuf, float, float], SampleBuf]:
+def reverb(max_duration: float = 0.5) -> Callable[[AnyBuf, float, float], AudioBuf]:
     buf_a = cfilters.init_ring_buf(sps(max_duration))
     buf_b = cfilters.init_ring_buf(sps(max_duration))
-    result = np.zeros(BUFSIZE, dtype=np.float32)
+    result = np.zeros((2, BUFSIZE), dtype=np.float32)
 
-    def process(sig: SampleBuf, delay: float, feedback: float) -> SampleBuf:
+    def process(sig: AnyBuf, delay: float, feedback: float) -> AudioBuf:
+        audio = as_audio(sig)
+        src_l = audio[0]
+        src_r = audio[1] if audio.shape[0] > 1 else src_l
         delay_b = delay * 1.618
-        cfilters.revmix(buf_a, buf_b, result, sig, sps(delay / 1000), sps(delay_b / 1000), feedback)
+        cfilters.revmix(
+            buf_a,
+            buf_b,
+            result,
+            src_l,
+            src_r,
+            sps(delay / 1000),
+            sps(delay_b / 1000),
+            feedback,
+        )
         return result
 
     return process
