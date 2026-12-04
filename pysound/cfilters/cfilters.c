@@ -141,6 +141,7 @@ void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
     int start_b = buf_b->start;
     size_t mask_a = buf_a->length_mask;
     size_t mask_b = buf_b->length_mask;
+    float k = feedback * 0.70710678f;
     for(int i=0; i < length; i++) {
         float input_l = src_l[i];
         float input_r = src_r[i];
@@ -148,8 +149,8 @@ void revmix(struct ring_buf *buf_a, struct ring_buf *buf_b,
         float b = buf_b->data[(start_b + i - delay_b) & mask_b];
         dst_l[i] = a;
         dst_r[i] = b;
-        buf_a->data[(start_a + i) & mask_a] = input_l + b * feedback;
-        buf_b->data[(start_b + i) & mask_b] = input_r - a * feedback;
+        buf_a->data[(start_a + i) & mask_a] = input_l + (b - a) * k;
+        buf_b->data[(start_b + i) & mask_b] = input_r + (a + b) * k;
     }
     buf_a->start = (buf_a->start + length) & mask_a;
     buf_b->start = (buf_b->start + length) & mask_b;

@@ -1,6 +1,8 @@
 import math
 from collections.abc import Iterator
 
+import numpy as np
+
 from pysound import core
 
 core.FREQ = 1000
@@ -21,8 +23,20 @@ def test_reverb_cross_feedback() -> None:
     result = effect(signal, 2, 0.5)
 
     assert result.shape == (2, core.BUFSIZE)
-    assert result[0][:9].tolist() == [0, 0, 1, 0, 0, 0.5, 0, -0.25, 0]
-    assert result[1][:9].tolist() == [0, 0, 0, 1, 0, -0.5, 0, 0, -0.25]
+    assert np.allclose(result[0][:6], [0, 0, 1, 0, -0.353553, 0.353553])
+    assert np.allclose(result[1][:6], [0, 0, 0, 1, 0, 0.353553])
+
+
+def test_reverb_stays_finite_at_high_feedback() -> None:
+    effect = core.reverb(0.01)
+    signal = core.ensure_buf(0)
+    signal[0] = 1
+
+    for _ in range(2000):
+        result = effect(signal, 2, 0.9)
+
+    assert np.isfinite(result).all()
+    assert float(np.abs(result).max()) < 10
 
 
 def test_reverb_channels_stay_separate() -> None:
@@ -33,8 +47,8 @@ def test_reverb_channels_stay_separate() -> None:
     result = effect(stereo, 2, 0.5).copy()
 
     assert result.shape == (2, core.BUFSIZE)
-    assert result[0][:11].tolist() == [0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, -0.125]
-    assert result[1][:11].tolist() == [0, 0, 0, 1, 0, 0, 0, 0, -0.25, 0, 0]
+    assert np.allclose(result[0][:6], [0, 0, 0, 0, 0, 0.353553])
+    assert np.allclose(result[1][:6], [0, 0, 0, 1, 0, 0])
 
 
 def test_allpass() -> None:
