@@ -15,6 +15,7 @@ from pysound import (
     phasor_apply,
     poly_saw,
     poly_square,
+    ptof,
     shold,
     sinsum,
     square_partials,
@@ -24,7 +25,7 @@ from pysound.types import AudioBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
-RANGES = (0.25, 0.5, 1.0, 2.0)
+OCTAVES = (-2.0, -1.0, 0.0, 1.0)
 
 
 @dataclass
@@ -94,12 +95,12 @@ def vco(
     psub = phasor()
 
     def gen(
-        freq: float | SampleBuf,
+        pitch: float | SampleBuf,
         lfo_value: SampleBuf,
         env_value: SampleBuf,
     ) -> SampleBuf:
-        ff = freq
-        freq = freq * 2 ** (ctl.vco.mod**3 * (lfo_value - 0.5) / 6)
+        base_pitch = pitch
+        pitch = pitch + ctl.vco.mod**3 * (lfo_value - 0.5) / 6
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo_value
@@ -108,16 +109,16 @@ def vco(
         else:
             pw = ctl.vco.pw * env_value
 
-        p(freq)
+        p(ptof(pitch))
         saw = saw_g(p)
         square = dc1(sqr_g(p, pw))
 
         if ctl.mixer.sub_type > 0:
-            sfreq = ff / 4.0
+            sub_pitch = base_pitch - 2
         else:
-            sfreq = ff / 2.0
+            sub_pitch = base_pitch - 1
 
-        psig = psub(sfreq)
+        psig = psub(ptof(sub_pitch))
 
         if ctl.mixer.sub_type == 2:
             sub = dc2(sub_sqr_g(psub, 0.166))
@@ -175,20 +176,20 @@ def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], AudioBuf]:
     vco_s = vco(ctl)
     vcf_p = vcf(ctl)
     lfo_s = lfo(ctl)
-    freq_line = line()
+    pitch_line = line()
 
     rvr_lp = filters.lowpass()
     rvr = ps.reverb(5)
     ap = ps.allpass(0.1)
 
     def gen() -> AudioBuf:
-        base_freq = params.freq * RANGES[int(ctl.vco.octave)]
-        freq: float | SampleBuf = base_freq
+        base_pitch = params.pitch + OCTAVES[int(ctl.vco.octave)]
+        pitch: float | SampleBuf = base_pitch
         if ctl.vco.porta > 0:
-            freq = freq_line(base_freq, ctl.vco.porta)
+            pitch = pitch_line(base_pitch, ctl.vco.porta)
         lfo_value = lfo_s()
         env_value = env(ctl.env.attack, ctl.env.decay, ctl.env.sustain, ctl.env.release)
-        dry = vcf_p(vco_s(freq, lfo_value, env_value), env_value, lfo_value) * env_value
+        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * env_value
 
         # rvr_wet = rvr(ap(rvr_lp(dry, 0.05), 7, 0.6), 53, 0.97)
         rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.decay)

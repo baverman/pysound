@@ -1,5 +1,4 @@
 import math
-from collections.abc import Iterator
 
 import numpy as np
 
@@ -7,6 +6,17 @@ from pysound import core
 
 core.FREQ = 1000
 core.BUFSIZE = 64
+
+
+def test_pitch_conversions() -> None:
+    assert core.mtop(12) == 0
+    assert core.mtop(24) == 1
+    assert math.isclose(core.ptof(0), 16.351597831287414)
+    assert core.ptof(4.75) == 440
+
+    pitches = core.ensure_buf(0)
+    pitches[1] = 1
+    assert np.allclose(core.ptof(pitches)[:2], [16.351597831287414, 32.70319566257483])
 
 
 def test_env_adsr_hold():
@@ -106,6 +116,6 @@ def test_mono_releasing_current_note_restores_previous_note() -> None:
 
     assert voice.mnote == 48
     assert voice.params.mnote == 48
-    assert voice.params.freq == core.mtof(48)
+    assert voice.params.pitch == core.mtop(48)
     assert voice.params.volume == 0.25
     assert envelope.triggers == 3

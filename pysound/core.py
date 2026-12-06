@@ -80,6 +80,30 @@ def mtof(num: float) -> float:
     return 440 * 2 ** ((num - 69) / 12)
 
 
+@overload
+def mtop(num: float) -> float: ...
+
+
+@overload
+def mtop(num: SampleBuf) -> SampleBuf: ...
+
+
+def mtop(num: float | SampleBuf) -> float | SampleBuf:
+    return (num - 12) / 12
+
+
+@overload
+def ptof(pitch: float) -> float: ...
+
+
+@overload
+def ptof(pitch: SampleBuf) -> SampleBuf: ...
+
+
+def ptof(pitch: float | SampleBuf) -> float | SampleBuf:
+    return 440 * 2 ** (pitch - 4.75)
+
+
 def sinsum(steps: int, partials: Iterable[float]) -> tuple[SampleBuf, SampleBuf]:
     x = np.linspace(0, 1, steps, endpoint=False, dtype=np.float32)
     y = np.zeros(steps, dtype=np.float32)
@@ -275,7 +299,7 @@ class Voice:
     """Per-note parameters handed to a synth."""
 
     mnote: int = 0
-    freq: float = 0.0
+    pitch: float = 0.0
     volume: float = 0.0
     env: Any = None
 
@@ -285,7 +309,7 @@ class mono:
         self, ctl: Any, synth: Callable[[Any, Voice], Any], retrigger: bool = True
     ) -> None:
         self.ctl = ctl
-        self.params = Voice(freq=1, mnote=1)
+        self.params = Voice(pitch=0, mnote=12)
         self.gen: Callable[[], AnyBuf | None] = ensure_gen(synth(ctl, self.params))
         self.params.env.stop(False)
         self.mnote: int | None = None
@@ -298,7 +322,7 @@ class mono:
             self.stack.append((self.mnote, self.params.volume))
         self.mnote = mnote
         self.params.mnote = mnote
-        self.params.freq = mtof(mnote)
+        self.params.pitch = mtop(mnote)
         self.params.volume = volume
         if not self.stack or self.retrigger:
             self.params.env.trigger()
@@ -309,7 +333,7 @@ class mono:
             return
         if self.stack:
             self.mnote, volume = self.stack.pop()
-            self.params.freq = mtof(self.mnote)
+            self.params.pitch = mtop(self.mnote)
             self.params.mnote = self.mnote
             self.params.volume = volume
             if self.retrigger:
@@ -362,7 +386,7 @@ class poly:
         self.gens: dict[Any, tuple[Voice, Callable[[], AnyBuf | None]]] = {}
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
-        params = Voice(mnote=mnote, freq=mtof(mnote), volume=volume)
+        params = Voice(mnote=mnote, pitch=mtop(mnote), volume=volume)
         gen = ensure_gen(self.synth(self.ctl, params))
         self.gens[mnote] = params, gen
 
