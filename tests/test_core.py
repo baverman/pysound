@@ -88,6 +88,16 @@ class _Synth:
         return core.ensure_buf(1)
 
 
+def test_synth_decorator_attaches_envelope() -> None:
+    env = _Envelope()
+
+    @core.synth(env)
+    def process(_params: core.Params) -> AnyBuf:
+        return core.ensure_buf(0)
+
+    assert process.env is env
+
+
 def test_env_adsr_uses_gate_and_trigger_inputs() -> None:
     env = core.env_adsr(stopped=True)
 

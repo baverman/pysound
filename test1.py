@@ -35,7 +35,7 @@ def gen(ctl: Controls) -> AudioStream:
     taker = tntparser.take_until(notes.loop())
 
     player = Player()
-    player.set_voice(0, mono(sh101.make_synth(ctl.sh101), ctl.mono))
+    player.set_voice(0, mono(sh101.synth(ctl.sh101), ctl.mono))
 
     seq = tntparser.player_event_adapter(FREQ, BUFSIZE)
     kp = kbd_player(channel=0)

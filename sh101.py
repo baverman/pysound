@@ -25,7 +25,7 @@ from pysound.types import AnyBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
-OCTAVES = (-2.0, -1.0, 0.0, 1.0)
+OCTAVES = (2.0, 1.0, 0.0, -1.0)
 
 
 @dataclass
@@ -38,7 +38,7 @@ class Lfo:
 class Vco:
     porta: float = field(0, range=(0, 200), widget=VScale)
     mod: float = field(0, range=(0, 1), widget=VScale)
-    octave: int = field(2, choices=('16', '8', '4', '2'))
+    octave: int = field(2, choices=('2', '4', '8', '16'))
     pw: float = field(0, range=(0, 0.4), widget=VScale)
     angle: float = field(1, range=(1, 1.7), label='Ang', widget=VScale)
     pw_mod: int = field(1, choices=('LFO', 'MAN', 'ENV'), label='PW Mod')
@@ -172,26 +172,24 @@ def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
     return sgen
 
 
-class Sh101Synth:
-    def __init__(self, ctl: Sh101) -> None:
-        self.ctl = ctl
-        self.env = ps.env_adsr(stopped=True, wait_decay=True)
-        self.vco_s = vco(ctl)
-        self.vcf_p = vcf(ctl)
-        self.lfo_s = lfo(ctl)
-        self.pitch_line = line()
-        self.rvr_lp = filters.lowpass()
-        self.rvr = ps.reverb(5)
-        self.ap = ps.allpass(0.1)
+def synth(ctl: Sh101) -> ps.Synth:
+    env = ps.env_adsr(stopped=True, wait_decay=True)
+    vco_s = vco(ctl)
+    vcf_p = vcf(ctl)
+    lfo_s = lfo(ctl)
+    pitch_line = line()
+    rvr_lp = filters.lowpass()
+    rvr = ps.reverb(5)
+    ap = ps.allpass(0.1)
 
-    def __call__(self, params: ps.Params) -> AnyBuf:
-        ctl = self.ctl
+    @ps.synth(env)
+    def gen(params: ps.Params) -> AnyBuf:
         base_pitch = params.pitch + OCTAVES[int(ctl.vco.octave)]
         pitch: float | SampleBuf = base_pitch
         if ctl.vco.porta > 0 and not isinstance(base_pitch, np.ndarray):
-            pitch = self.pitch_line(base_pitch, ctl.vco.porta)
-        lfo_value = self.lfo_s()
-        env_value = self.env(
+            pitch = pitch_line(base_pitch, ctl.vco.porta)
+        lfo_value = lfo_s()
+        env_value = env(
             ctl.env.attack,
             ctl.env.decay,
             ctl.env.sustain,
@@ -199,13 +197,9 @@ class Sh101Synth:
             gate=params.gate,
             trigger=params.trigger,
         )
-        dry = self.vcf_p(
-            self.vco_s(pitch, lfo_value, env_value), env_value, lfo_value
-        ) * env_value
+        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * env_value
 
-        rvr_wet = self.rvr(self.rvr_lp(self.ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
+        rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
         return (dry + rvr_wet * ctl.fx.reverb) * ctl.fx.volume
 
-
-def make_synth(ctl: Sh101) -> Sh101Synth:
-    return Sh101Synth(ctl)
+    return gen

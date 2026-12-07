@@ -61,6 +61,16 @@ class Synth(Protocol):
     def __call__(self, params: Params) -> AnyBuf: ...
 
 
+def synth(env: Envelope) -> Callable[[Callable[[Params], AnyBuf]], Synth]:
+    """Attach the authoritative envelope to a synth processor."""
+
+    def decorate(process: Callable[[Params], AnyBuf]) -> Synth:
+        process.env = env  # type: ignore[attr-defined]
+        return process  # type: ignore[return-value]
+
+    return decorate
+
+
 class ADSREnvelope(Envelope, Protocol):
     last: float
 
