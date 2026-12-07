@@ -36,8 +36,32 @@ class Tempo(Protocol):
     tempo: float
 
 
-class ADSREnvelope(Protocol):
+@dataclass
+class Params:
+    """Control signals supplied to a synth for one audio block."""
+
+    pitch: float | SampleBuf
+    gate: float | SampleBuf = 1.0
+    trigger: float | SampleBuf = 0.0
+
+
+@dataclass
+class MonoControls:
+    retrigger: bool = True
+
+
+class Envelope(Protocol):
     active: bool
+
+
+class Synth(Protocol):
+    @property
+    def env(self) -> Envelope: ...
+
+    def __call__(self, params: Params) -> AnyBuf: ...
+
+
+class ADSREnvelope(Envelope, Protocol):
     last: float
 
     def __call__(
@@ -47,6 +71,8 @@ class ADSREnvelope(Protocol):
         sustain: float,
         release: float,
         hold: float = 0.0,
+        gate: float | SampleBuf | None = None,
+        trigger: float | SampleBuf | None = None,
     ) -> SampleBuf: ...
 
     def stop(self, wait_decay: bool | None = None) -> None: ...
@@ -54,8 +80,7 @@ class ADSREnvelope(Protocol):
     def trigger(self) -> None: ...
 
 
-class AHREnvelope(Protocol):
-    active: bool
+class AHREnvelope(Envelope, Protocol):
     last: float
 
     def __call__(self, attack: float, hold: float, release: float) -> SampleBuf: ...
@@ -294,62 +319,49 @@ def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
     return pgen
 
 
-@dataclass
-class Voice:
-    """Per-note parameters handed to a synth."""
-
-    mnote: int = 0
-    pitch: float = 0.0
-    volume: float = 0.0
-    env: Any = None
-
-
 class mono:
-    def __init__(
-        self, ctl: Any, synth: Callable[[Any, Voice], Any], retrigger: bool = True
-    ) -> None:
-        self.ctl = ctl
-        self.params = Voice(pitch=0, mnote=12)
-        self.gen: Callable[[], AnyBuf | None] = ensure_gen(synth(ctl, self.params))
-        self.params.env.stop(False)
+    def __init__(self, synth: Synth, ctl: MonoControls | None = None) -> None:
+        self.synth = synth
+        self.ctl = ctl or MonoControls()
         self.mnote: int | None = None
+        self.pitch = 0.0
+        self.volume = 0.0
+        self.gate = False
+        self.trigger = False
         self.vol_line = line()
         self.stack: list[tuple[int, float]] = []
-        self.retrigger = retrigger
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
+        held = self.mnote is not None
         if self.mnote is not None:
-            self.stack.append((self.mnote, self.params.volume))
+            self.stack.append((self.mnote, self.volume))
         self.mnote = mnote
-        self.params.mnote = mnote
-        self.params.pitch = mtop(mnote)
-        self.params.volume = volume
-        if not self.stack or self.retrigger:
-            self.params.env.trigger()
+        self.pitch = mtop(mnote)
+        self.volume = volume
+        self.gate = True
+        if held and self.ctl.retrigger:
+            self.trigger = True
 
     def remove(self, _channel: Any, mnote: int) -> None:
         if mnote != self.mnote:
             self.stack = [(note, volume) for note, volume in self.stack if note != mnote]
             return
         if self.stack:
-            self.mnote, volume = self.stack.pop()
-            self.params.pitch = mtop(self.mnote)
-            self.params.mnote = self.mnote
-            self.params.volume = volume
-            if self.retrigger:
-                self.params.env.trigger()
+            self.mnote, self.volume = self.stack.pop()
+            self.pitch = mtop(self.mnote)
+            if self.ctl.retrigger:
+                self.trigger = True
         else:
             self.mnote = None
-            self.params.env.stop()
+            self.gate = False
 
     note_off = remove
 
     def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
         result = pass_buf(result, 2)
-        data = self.gen()
-        if data is None:
-            return result
-        result += data * self.vol_line(self.params.volume, 10) * getattr(self.ctl, 'volume', 1.0)
+        data = self.synth(Params(self.pitch, float(self.gate), float(self.trigger)))
+        self.trigger = False
+        result += data * self.vol_line(self.volume, 10)
         return result
 
 
@@ -379,42 +391,45 @@ class menv:
         return any(it.active for it in self._envs)
 
 
+@dataclass
+class _PolyAllocation:
+    synth: Synth
+    pitch: float
+    volume: float
+    gate: bool = True
+
+
 class poly:
-    def __init__(self, ctl: Any, synth: Callable[[Any, Voice], Any]) -> None:
-        self.ctl = ctl
-        self.synth = synth
-        self.gens: dict[Any, tuple[Voice, Callable[[], AnyBuf | None]]] = {}
+    def __init__(self, synth_factory: Callable[[], Synth]) -> None:
+        self.synth_factory = synth_factory
+        self.allocations: dict[int, _PolyAllocation] = {}
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
-        params = Voice(mnote=mnote, pitch=mtop(mnote), volume=volume)
-        gen = ensure_gen(self.synth(self.ctl, params))
-        self.gens[mnote] = params, gen
+        self.allocations[mnote] = _PolyAllocation(
+            self.synth_factory(), mtop(mnote), volume
+        )
 
     def note_off(self, _channel: Any, mnote: int) -> None:
-        if mnote in self.gens:
-            v = self.gens.pop(mnote)
-            v[0].env.stop()
-            self.gens[v[1]] = v
+        if allocation := self.allocations.get(mnote):
+            allocation.gate = False
 
     def __len__(self) -> int:
-        return len(self.gens)
+        return len(self.allocations)
 
     def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
-        toremove = []
         result = pass_buf(result, 2)
+        toremove: list[int] = []
 
-        for key, (p, g) in self.gens.items():
-            if p.env.active:
-                data = g()
-                if data is None:
-                    toremove.append(key)
-                    continue
-                result += data * p.volume * getattr(self.ctl, 'volume', 1.0)
-            else:
-                toremove.append(key)
+        for mnote, allocation in self.allocations.items():
+            data = allocation.synth(
+                Params(allocation.pitch, float(allocation.gate))
+            )
+            result += data * allocation.volume
+            if not allocation.gate and not allocation.synth.env.active:
+                toremove.append(mnote)
 
-        for it in toremove:
-            self.gens.pop(it)
+        for mnote in toremove:
+            self.allocations.pop(mnote)
 
         return result
 
@@ -734,6 +749,26 @@ def env_adsr(
 
     zero = np.zeros(BUFSIZE, dtype=np.float32)
     result = np.zeros(BUFSIZE, dtype=np.float32)
+    previous_gate = False
+    previous_trigger = False
+
+    def do_stop(wait_decay: bool | None = None) -> None:
+        if wait_decay is None:
+            wait_decay = gwait_decay
+        state.stop = 1 if wait_decay else 2
+
+    def do_trigger() -> None:
+        sgen.active = True  # type: ignore[attr-defined]
+        state.stage = cfilters.STAGE_ATTACK
+        state.elapsed = 0
+        state.stop = stop
+
+    def control_high(value: float | SampleBuf | None) -> bool:
+        if value is None:
+            return False
+        if isinstance(value, np.ndarray):
+            return bool(value[0] > 0)
+        return value > 0
 
     def sgen(
         attack: float,
@@ -741,7 +776,27 @@ def env_adsr(
         sustain: float,
         release: float,
         hold: float = 0.0,
+        gate: float | SampleBuf | None = None,
+        trigger: float | SampleBuf | None = None,
     ) -> SampleBuf:
+        nonlocal previous_gate, previous_trigger
+
+        if gate is not None or trigger is not None:
+            gate_high = control_high(gate)
+            trigger_high = control_high(trigger)
+            effective_gate = gate_high or trigger_high
+            previous_effective_gate = previous_gate or previous_trigger
+
+            if (effective_gate and not previous_effective_gate) or (
+                trigger_high and not previous_trigger
+            ):
+                do_trigger()
+            elif previous_effective_gate and not effective_gate:
+                do_stop()
+
+            previous_gate = gate_high
+            previous_trigger = trigger_high
+
         if state.stage == cfilters.STAGE_OFF:
             sgen.active = False  # type: ignore[attr-defined]
             return zero
@@ -754,22 +809,7 @@ def env_adsr(
         return result
 
     sgen.active = not stopped  # type: ignore[attr-defined]
-
-    def do_stop(wait_decay: bool | None = None) -> None:
-        if wait_decay is None:
-            wait_decay = gwait_decay
-
-        # if state.stage in (cfilters.STAGE_OFF, cfilters.STAGE_RELEASE):
-        #     return
-
-        state.stop = 1 if wait_decay else 2
-
-    def do_trigger() -> None:
-        sgen.active = True  # type: ignore[attr-defined]
-        state.stage = cfilters.STAGE_ATTACK
-        state.elapsed = 0
-        state.stop = stop
-
+    sgen.last = last  # type: ignore[attr-defined]
     sgen.stop = do_stop  # type: ignore[attr-defined]
     sgen.trigger = do_trigger  # type: ignore[attr-defined]
     return cast(ADSREnvelope, sgen)

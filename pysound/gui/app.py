@@ -148,7 +148,9 @@ class App[T]:
     ) -> None:
         groups: dict[int, Container] = {}
         hints = get_type_hints(model_type)
-        row = new_row(parent)
+        layout = VStack(gap=DEFAULT_GAP)
+        parent.append(Cell(layout, align=Align.STRETCH))
+        row = new_row(layout)
         new_line = False
 
         for model_field in fields(model_type):
@@ -164,7 +166,7 @@ class App[T]:
             if config.nl and config.group is not None:
                 raise ValueError(f'{_format_path(field_path)} cannot use nl and group together')
             if new_line and config.group is None:
-                row = new_row(parent)
+                row = new_row(layout)
                 new_line = False
 
             if isinstance(default, Group):

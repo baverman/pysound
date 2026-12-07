@@ -21,7 +21,7 @@ from pysound import (
     square_partials,
 )
 from pysound.gui import VScale, field, invpow2, pow2
-from pysound.types import AudioBuf, SampleBuf
+from pysound.types import AnyBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
@@ -69,12 +69,15 @@ class Env:
     sustain: float = field(0, range=(0, 1), label='S', widget=VScale)
     release: float = field(0, range=(0, 2000), map=pow2, label='R', widget=VScale)
 
+@dataclass
+class Fx:
+    volume: float = field(1, range=(0, 1), label='Vol', nl=True)
+    reverb: float = field(0.1, range=(0, 1), label='Rev')
+    decay: float = field(0.9, range=(0.6, 0.999), label='Decay', map=invpow2)
 
 @dataclass(kw_only=True)
 class Sh101:
-    volume: float = field(1, range=(0, 1), label='Vol')
-    reverb: float = field(0.1, range=(0, 1), label='Rev')
-    decay: float = field(0.9, range=(0.6, 0.999), label='Decay', map=invpow2)
+    fx: Fx
     lfo: Lfo
     vco: Vco
     mixer: Mixer
@@ -169,30 +172,40 @@ def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
     return sgen
 
 
-def synth(ctl: Sh101, params: ps.Voice) -> Callable[[], AudioBuf]:
-    env = ps.env_adsr(wait_decay=True)
-    params.env = env
+class Sh101Synth:
+    def __init__(self, ctl: Sh101) -> None:
+        self.ctl = ctl
+        self.env = ps.env_adsr(stopped=True, wait_decay=True)
+        self.vco_s = vco(ctl)
+        self.vcf_p = vcf(ctl)
+        self.lfo_s = lfo(ctl)
+        self.pitch_line = line()
+        self.rvr_lp = filters.lowpass()
+        self.rvr = ps.reverb(5)
+        self.ap = ps.allpass(0.1)
 
-    vco_s = vco(ctl)
-    vcf_p = vcf(ctl)
-    lfo_s = lfo(ctl)
-    pitch_line = line()
-
-    rvr_lp = filters.lowpass()
-    rvr = ps.reverb(5)
-    ap = ps.allpass(0.1)
-
-    def gen() -> AudioBuf:
+    def __call__(self, params: ps.Params) -> AnyBuf:
+        ctl = self.ctl
         base_pitch = params.pitch + OCTAVES[int(ctl.vco.octave)]
         pitch: float | SampleBuf = base_pitch
-        if ctl.vco.porta > 0:
-            pitch = pitch_line(base_pitch, ctl.vco.porta)
-        lfo_value = lfo_s()
-        env_value = env(ctl.env.attack, ctl.env.decay, ctl.env.sustain, ctl.env.release)
-        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * env_value
+        if ctl.vco.porta > 0 and not isinstance(base_pitch, np.ndarray):
+            pitch = self.pitch_line(base_pitch, ctl.vco.porta)
+        lfo_value = self.lfo_s()
+        env_value = self.env(
+            ctl.env.attack,
+            ctl.env.decay,
+            ctl.env.sustain,
+            ctl.env.release,
+            gate=params.gate,
+            trigger=params.trigger,
+        )
+        dry = self.vcf_p(
+            self.vco_s(pitch, lfo_value, env_value), env_value, lfo_value
+        ) * env_value
 
-        # rvr_wet = rvr(ap(rvr_lp(dry, 0.05), 7, 0.6), 53, 0.97)
-        rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.decay)
-        return dry + rvr_wet * (ctl.reverb)
+        rvr_wet = self.rvr(self.rvr_lp(self.ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
+        return (dry + rvr_wet * ctl.fx.reverb) * ctl.fx.volume
 
-    return gen
+
+def make_synth(ctl: Sh101) -> Sh101Synth:
+    return Sh101Synth(ctl)

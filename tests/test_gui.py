@@ -28,6 +28,25 @@ class Controls:
     inner: Inner = dataclass_field(default_factory=Inner)
 
 
+@dataclass
+class NestedRows:
+    volume: float = field(1.0, range=(0, 1), nl=True)
+    reverb: float = field(0.1, range=(0, 1))
+    decay: float = field(0.9, range=(0, 1))
+
+
+@dataclass
+class NestedRowsControls:
+    fx: NestedRows = dataclass_field(default_factory=NestedRows)
+
+
+@dataclass
+class RowControls:
+    master_volume: float = field(0.2, range=(0, 1))
+    tempo: float = field(120, range=(50, 600), nl=True)
+    fx: NestedRows = dataclass_field(default_factory=NestedRows)
+
+
 def _control(app: App[Controls], path: tuple[str, ...]) -> Grid:
     return app._controls[path].widget  # type: ignore[return-value]
 
@@ -45,6 +64,37 @@ def test_app_builds_nested_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
     finally:
         assert app.application is not None
         app.application.close()
+
+
+def test_top_level_controls_share_row_until_new_line() -> None:
+    app = App(RowControls)
+    app.build(Grid())
+
+    master_volume = app._controls[('master_volume',)].widget
+    tempo = app._controls[('tempo',)].widget
+    row = master_volume.parent
+
+    assert row is tempo.parent
+    assert list(row.iter_children()) == [master_volume, tempo]
+    assert len(list(row.parent.iter_children())) == 2
+
+
+def test_nested_dataclass_new_line_uses_stacked_rows() -> None:
+    app = App(NestedRowsControls)
+    app.build(Grid())
+
+    volume = app._controls[('fx', 'volume')].widget
+    reverb = app._controls[('fx', 'reverb')].widget
+    decay = app._controls[('fx', 'decay')].widget
+    volume_row = volume.parent
+    effects_row = reverb.parent
+
+    assert effects_row is decay.parent
+    assert volume_row is not effects_row
+    assert volume_row.parent is effects_row.parent
+    assert list(volume_row.parent.iter_children()) == [volume_row, effects_row]
+    assert list(volume_row.iter_children()) == [volume]
+    assert list(effects_row.iter_children()) == [reverb, decay]
 
 
 def test_app_maps_state_to_widgets(monkeypatch: pytest.MonkeyPatch) -> None:

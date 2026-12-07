@@ -3,6 +3,7 @@ import math
 import numpy as np
 
 from pysound import core
+from pysound.types import AnyBuf
 
 core.FREQ = 1000
 core.BUFSIZE = 64
@@ -19,7 +20,7 @@ def test_pitch_conversions() -> None:
     assert np.allclose(core.ptof(pitches)[:2], [16.351597831287414, 32.70319566257483])
 
 
-def test_env_adsr_hold():
+def test_env_adsr_hold() -> None:
     env = core.env_adsr(stop=2)
     result = list(env(0, 0, 0, 0, 10))
     assert result[:11] == ([1] * 10 + [0])
@@ -73,49 +74,133 @@ def test_allpass() -> None:
 
 class _Envelope:
     def __init__(self) -> None:
-        self.triggers = 0
-        self.stops: list[object] = []
-
-    def trigger(self) -> None:
-        self.triggers += 1
-
-    def stop(self, wait_decay: object = None) -> None:
-        self.stops.append(wait_decay)
+        self.active = False
 
 
-def _mono() -> tuple[core.mono, _Envelope]:
-    envelope = _Envelope()
+class _Synth:
+    def __init__(self) -> None:
+        self.env = _Envelope()
+        self.params: list[core.Params] = []
 
-    def synth(_control: object, params: core.Voice):
-        params.env = envelope
-        return lambda: None
+    def __call__(self, params: core.Params) -> AnyBuf:
+        self.params.append(params)
+        self.env.active = bool(params.gate)
+        return core.ensure_buf(1)
 
-    return core.mono(object(), synth), envelope
+
+def test_env_adsr_uses_gate_and_trigger_inputs() -> None:
+    env = core.env_adsr(stopped=True)
+
+    env(0, 0, 0.5, 0, gate=0, trigger=0)
+    assert not env.active
+
+    env(0, 0, 0.5, 0, gate=1, trigger=0)
+    assert env.active
+
+    env(0, 0, 0.5, 0, gate=0, trigger=0)
+    assert not env.active
+
+    env(0, 0, 0.5, 0, gate=0, trigger=1)
+    assert env.active
+
+    env(0, 0, 0.5, 0, gate=0, trigger=0)
+    assert not env.active
+
+
+def test_env_adsr_reads_only_first_control_sample() -> None:
+    env = core.env_adsr(stopped=True)
+    gate = core.ensure_buf(1)
+    gate[0] = 0
+
+    env(0, 0, 0.5, 0, gate=gate)
+
+    assert not env.active
 
 
 def test_mono_releasing_background_note_keeps_current_note() -> None:
-    voice, envelope = _mono()
+    synth = _Synth()
+    voice = core.mono(synth)
     voice.note_on(0, 48, 0.25)
     voice.note_on(0, 60, 0.75)
 
     voice.note_off(0, 48)
 
     assert voice.mnote == 60
-    assert voice.params.mnote == 60
-    assert voice.params.volume == 0.75
+    assert voice.pitch == core.mtop(60)
+    assert voice.volume == 0.75
     assert voice.stack == []
-    assert envelope.triggers == 2
 
 
 def test_mono_releasing_current_note_restores_previous_note() -> None:
-    voice, envelope = _mono()
+    synth = _Synth()
+    voice = core.mono(synth)
     voice.note_on(0, 48, 0.25)
     voice.note_on(0, 60, 0.75)
 
     voice.note_off(0, 60)
+    voice()
 
     assert voice.mnote == 48
-    assert voice.params.mnote == 48
-    assert voice.params.pitch == core.mtop(48)
-    assert voice.params.volume == 0.25
-    assert envelope.triggers == 3
+    assert voice.pitch == core.mtop(48)
+    assert voice.volume == 0.25
+    assert synth.params[-1].trigger == 1.0
+
+
+def test_mono_trigger_is_one_block() -> None:
+    synth = _Synth()
+    voice = core.mono(synth)
+    voice.note_on(0, 48, 1.0)
+    voice()
+    voice.note_on(0, 60, 1.0)
+
+    voice()
+    voice()
+
+    assert synth.params[-2].trigger == 1.0
+    assert synth.params[-1].trigger == 0.0
+
+
+def test_mono_applies_note_velocity() -> None:
+    voice = core.mono(_Synth())
+    voice.note_on(0, 48, 0.25)
+
+    result = voice()
+
+    assert np.allclose(result[:, -1], 0.25)
+
+
+def test_mono_can_disable_retrigger() -> None:
+    synth = _Synth()
+    voice = core.mono(synth, core.MonoControls(retrigger=False))
+    voice.note_on(0, 48, 1.0)
+    voice.note_on(0, 60, 1.0)
+
+    voice()
+
+    assert synth.params[-1].trigger == 0.0
+
+
+def test_poly_replaces_repeated_note_and_removes_finished_release() -> None:
+    synths: list[_Synth] = []
+
+    def make_synth() -> _Synth:
+        synth = _Synth()
+        synths.append(synth)
+        return synth
+
+    voice = core.poly(make_synth)
+    voice.note_on(0, 48, 0.25)
+    voice.note_on(0, 48, 0.75)
+
+    assert len(voice) == 1
+    assert len(synths) == 2
+
+    result = voice()
+    assert synths[-1].params[-1].pitch == core.mtop(48)
+    assert synths[-1].params[-1].gate == 1.0
+    assert np.allclose(result, 0.75)
+
+    voice.note_off(0, 48)
+    voice()
+
+    assert len(voice) == 0

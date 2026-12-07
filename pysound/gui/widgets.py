@@ -226,9 +226,9 @@ def _format_path(path: tuple[str, ...]) -> str:
 
 
 __all__ = [
+    'DEFAULT_GAP',
     'Container',
     'Control',
-    'DEFAULT_GAP',
     'Panel',
     'build_container',
     'build_control',
