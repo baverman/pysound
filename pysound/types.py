@@ -9,6 +9,12 @@ type Scalar = int | float | np.integer[Any] | np.floating[Any]
 
 
 class SampleBuf(np.ndarray[tuple[int], np.dtype[np.float32]]):
+    @overload  # type: ignore[override,no-overload-impl]
+    def __getitem__(self, key: int) -> float: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> SampleBuf: ...
+
     @overload  # type: ignore[override]
     def __add__(self, other: AudioBuf) -> AudioBuf: ...
 

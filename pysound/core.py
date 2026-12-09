@@ -324,7 +324,7 @@ def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
 
         samples += BUFSIZE
         last = result[-1]
-        return result  # type: ignore[return-value]
+        return result
 
     return pgen
 
@@ -604,9 +604,10 @@ class _filter_processor:
             self.fn(self.ra[0], addr(data), n, addr(alpha), resonance, self.sa[0])  # type: ignore[arg-type]
             return self.result[0]
 
-        for i in range(data.shape[0]):
-            self.fn(self.ra[i], addr(data[i]), n, addr(alpha), resonance, self.sa[i])
-        return self.result[: data.shape[0]]
+        ndata: AudioBuf = data  # type: ignore[assignment]
+        for i in range(ndata.shape[0]):
+            self.fn(self.ra[i], addr(ndata[i]), n, addr(alpha), resonance, self.sa[i])
+        return self.result[: ndata.shape[0]]
 
 
 def make_filter(fn: Any, scount: int) -> Callable[[], _filter_processor]:
@@ -645,9 +646,10 @@ class dcfilter:
             cfilters.dcfilter(self.ra[0], addr(data), n, self.sa[0], self.r)  # type: ignore[arg-type]
             return self.result[0]
 
-        for i in range(data.shape[0]):
-            cfilters.dcfilter(self.ra[i], addr(data[i]), n, self.sa[i], self.r)
-        return self.result[: data.shape[0]]
+        ndata: AudioBuf = data  # type: ignore[assignment]
+        for i in range(ndata.shape[0]):
+            cfilters.dcfilter(self.ra[i], addr(ndata[i]), n, self.sa[i], self.r)
+        return self.result[: ndata.shape[0]]
 
 
 def delay(
