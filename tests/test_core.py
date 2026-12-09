@@ -20,6 +20,43 @@ def test_pitch_conversions() -> None:
     assert np.allclose(core.ptof(pitches)[:2], [16.351597831287414, 32.70319566257483])
 
 
+def test_line_starts_at_initial_value() -> None:
+    ramp = core.line(last=0.25)
+
+    assert np.all(ramp(0.25, 128) == 0.25)
+
+
+def test_line_continues_ramp_across_blocks() -> None:
+    ramp = core.line()
+
+    first = ramp(1.0, 128).copy()
+    second = ramp(1.0, 128).copy()
+
+    assert np.allclose(first, np.arange(1, 65) / 128)
+    assert np.allclose(second, np.arange(65, 129) / 128)
+
+
+
+def test_line_keeps_duration_for_current_target() -> None:
+    ramp = core.line()
+
+    first = ramp(1.0, 128).copy()
+    second = ramp(1.0, 64).copy()
+
+    assert np.allclose(first, np.arange(1, 65) / 128)
+    assert np.allclose(second, np.arange(65, 129) / 128)
+
+
+def test_line_restarts_from_current_value_for_new_target() -> None:
+    ramp = core.line()
+    first = ramp(1.0, 128).copy()
+
+    result = ramp(0.0, 64)
+
+    assert np.isclose(result[0], first[-1] - first[-1] / 64)
+    assert np.isclose(result[-1], 0.0)
+
+
 def test_env_adsr_hold() -> None:
     env = core.env_adsr(stop=2)
     result = list(env(0, 0, 0, 0, 10))

@@ -301,30 +301,35 @@ def seed_noise2(seed: int | None = None) -> Callable[[], SampleBuf]:
 
 
 def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
-    e = np.full(BUFSIZE, 0, dtype=np.float32)
-    samples = 0
+    target = last
+    elapsed = 0
     cnt = 0
+    e = np.empty(BUFSIZE, dtype=np.float32)
+    offsets = np.arange(1, BUFSIZE + 1, dtype=np.float32)
 
     def pgen(value: float, duration: float) -> SampleBuf:
-        nonlocal last, e, samples, cnt
-        if value != last:
-            samples = 0
+        nonlocal last, target, elapsed, cnt
+        if value != target:
+            target = value
+            elapsed = 0
             cnt = sps(duration / 1000)
-            e = np.concatenate(
-                [
-                    np.linspace(last, value, cnt, endpoint=False, dtype=np.float32),
-                    np.full(BUFSIZE, value, dtype=np.float32),
-                ]
-            )
 
-        if samples < cnt:
-            result = e[samples : samples + BUFSIZE]
+        left = cnt - elapsed
+        if left <= 0:
+            last = target
+            e.fill(target)
         else:
-            result = e[-BUFSIZE:]
+            samples = min(BUFSIZE, left)
+            add = (target - last) / left
+            e[:samples] = last + offsets[:samples] * add
+            last += samples * add
 
-        samples += BUFSIZE
-        last = result[-1]
-        return result
+            if samples == left:
+                last = target
+                e[samples:] = target
+
+        elapsed += BUFSIZE
+        return e
 
     return pgen
 
