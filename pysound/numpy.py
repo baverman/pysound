@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from numpy import (  # noqa: I001
         add as add,
         array as array,
+        arange as arange,
         asarray as asarray,
         clip as clip,
         copyto as copyto,

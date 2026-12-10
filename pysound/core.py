@@ -334,6 +334,40 @@ def line(last: float = 0.0) -> Callable[[float, float], SampleBuf]:
     return pgen
 
 
+class timeline[R, *Args]:
+    """Call a block generator with arguments that change on a relative timeline.
+
+    Delayed changes are applied at block boundaries. Each delay is measured from
+    the preceding change, not from the start of the timeline.
+    """
+
+    def __init__(self, fn: Callable[[*Args], R], initial_args: tuple[*Args]) -> None:
+        self.fn = fn
+        self.initial_args = initial_args
+        self.args = initial_args
+        self.events: list[tuple[int, tuple[*Args]]] = []
+        self.event_pos = 0
+        self.elapsed = 0
+
+    def delay(self, duration: float, args: tuple[*Args]) -> 'timeline[R, *Args]':
+        at = (self.events[-1][0] if self.events else 0) + sps(duration / 1000)
+        result = timeline(self.fn, self.initial_args)
+        result.events = [*self.events, (at, args)]
+        return result
+
+    def __call__(self) -> R:
+        while self.event_pos < len(self.events):
+            at, args = self.events[self.event_pos]
+            if at > self.elapsed:
+                break
+            self.args = args
+            self.event_pos += 1
+
+        result = self.fn(*self.args)
+        self.elapsed += BUFSIZE
+        return result
+
+
 class mono:
     def __init__(self, synth: Synth, ctl: MonoControls | None = None) -> None:
         self.synth = synth

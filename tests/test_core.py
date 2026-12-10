@@ -57,6 +57,43 @@ def test_line_restarts_from_current_value_for_new_target() -> None:
     assert np.isclose(result[-1], 0.0)
 
 
+def test_timeline_uses_initial_arguments() -> None:
+    calls: list[int] = []
+    gen = core.timeline(lambda value: calls.append(value), (1,))
+
+    gen()
+
+    assert calls == [1]
+
+
+def test_timeline_delays_are_relative_and_block_quantized() -> None:
+    calls: list[int] = []
+    base = core.timeline(lambda value: calls.append(value), (1,))
+    delayed = base.delay(100, (2,))
+    gen = delayed.delay(50, (3,))
+
+    assert delayed is not base
+    assert gen is not delayed
+
+    for _ in range(4):
+        gen()
+    base()
+
+    assert calls == [1, 1, 2, 3, 1]
+
+
+def test_timeline_drives_line() -> None:
+    ramp = core.timeline(core.line(), (1.0, 64.0)).delay(128, (0.0, 64.0))
+
+    first = ramp().copy()
+    second = ramp().copy()
+    third = ramp().copy()
+
+    assert np.allclose(first, np.arange(1, 65) / 64)
+    assert np.all(second == 1)
+    assert np.allclose(third, np.arange(63, -1, -1) / 64)
+
+
 def test_env_adsr_hold() -> None:
     env = core.env_adsr(stop=2)
     result = list(env(0, 0, 0, 0, 10))
