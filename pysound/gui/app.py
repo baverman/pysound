@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import MISSING, Field, fields, is_dataclass
+from pathlib import Path
 from typing import Any, cast, get_type_hints
 
 from ..sui import Application, Window
@@ -84,11 +87,6 @@ class App[T]:
     def widget(self, path: str) -> Widget:
         return self.widgets[path]
 
-    def mainloop(self) -> None:
-        self.build()
-        application = self._require_application()
-        application.run()
-
     def play(self, generator: AnyStream | Callable[[], AnyBuf | None]) -> None:
         """Run a pysound generator while this app owns the main loop."""
 
@@ -97,6 +95,7 @@ class App[T]:
         self.build()
         if self._state is None:
             raise RuntimeError('no state is bound')
+        self._restore_state()
         application = self._require_application()
         stop = threading.Event()
         worker = threading.Thread(
@@ -111,6 +110,7 @@ class App[T]:
         finally:
             stop.set()
             worker.join()
+            self._save_state()
 
     def _require_application(self) -> Application:
         if self.application is None:
@@ -255,6 +255,38 @@ class App[T]:
         finally:
             self._syncing = False
 
+    def _state_file(self) -> Path:
+        name = Path(sys.argv[0]).stem or self.description.__name__.lower()
+        return Path.home() / '.local' / 'state' / 'pysound' / f'{name}.json'
+
+    def _restore_state(self) -> None:
+        if self._state is None:
+            return
+        try:
+            values = json.loads(self._state_file().read_text())
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(values, dict):
+            return
+
+        for path in self._controls:
+            value = _get_mapping_path(values, path)
+            if value is not MISSING:
+                _set_path(self._state, path, value)
+        self._load_state()
+
+    def _save_state(self) -> None:
+        if self._state is None:
+            return
+        values: dict[str, Any] = {}
+        for control_path in self._controls:
+            _set_mapping_path(values, control_path, _get_path(self._state, control_path))
+        path = self._state_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(values, indent=2) + '\n')
+        temporary.replace(path)
+
 
 def build[T](
     description: type[T],
@@ -317,6 +349,26 @@ def _set_path(state: Any, path: tuple[str, ...], value: Any) -> None:
     for name in path[:-1]:
         target = getattr(target, name)
     setattr(target, path[-1], value)
+
+
+def _get_mapping_path(values: dict[str, Any], path: tuple[str, ...]) -> Any:
+    value: Any = values
+    for name in path:
+        if not isinstance(value, dict) or name not in value:
+            return MISSING
+        value = value[name]
+    return value
+
+
+def _set_mapping_path(values: dict[str, Any], path: tuple[str, ...], value: Any) -> None:
+    target = values
+    for name in path[:-1]:
+        child = target.get(name)
+        if not isinstance(child, dict):
+            child = {}
+            target[name] = child
+        target = child
+    target[path[-1]] = value
 
 
 def _format_path(path: tuple[str, ...]) -> str:

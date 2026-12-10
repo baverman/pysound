@@ -1,2 +1,7 @@
-* _adopt and _track_size should be public
-* consitent size
+# General
+
+# SH-101
+* VCA modes env/gate
+* ENV modes gate+trig/gate/LFO
+* PW LFO should use triangle only
+* shold pitch mod should have more wide range (map to semitones?)

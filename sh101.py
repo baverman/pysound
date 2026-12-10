@@ -25,7 +25,7 @@ from pysound.types import AnyBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
 
-OCTAVES = (2.0, 1.0, 0.0, -1.0)
+OCTAVES = (2.0, 1.0, 0.0, -1.0, -2.0)
 
 
 @dataclass
@@ -37,8 +37,8 @@ class Lfo:
 @dataclass
 class Vco:
     porta: float = field(0, range=(0, 200), widget=VScale)
-    mod: float = field(0, range=(0, 1), widget=VScale)
-    octave: int = field(2, choices=('2', '4', '8', '16'))
+    mod: float = field(0, range=(0, 4/12), map=pow2, widget=VScale)
+    octave: int = field(2, choices=('2', '4', '8', '16', '32'))
     pw: float = field(0, range=(0, 0.4), widget=VScale)
     angle: float = field(1, range=(1, 1.7), label='Ang', widget=VScale)
     pw_mod: int = field(1, choices=('LFO', 'MAN', 'ENV'), label='PW Mod')
@@ -64,10 +64,10 @@ class Vcf:
 
 @dataclass
 class Env:
-    attack: float = field(8, range=(1, 1000), map=pow2, label='A', widget=VScale)
-    decay: float = field(200, range=(1, 1000), map=pow2, label='D', widget=VScale)
+    attack: float = field(8, range=(1, 5000), map=pow2, label='A', widget=VScale)
+    decay: float = field(200, range=(1, 10000), map=pow2, label='D', widget=VScale)
     sustain: float = field(0, range=(0, 1), label='S', widget=VScale)
-    release: float = field(0, range=(0, 2000), map=pow2, label='R', widget=VScale)
+    release: float = field(0, range=(0, 10000), map=pow2, label='R', widget=VScale)
 
 @dataclass
 class Fx:
@@ -103,7 +103,7 @@ def vco(
         env_value: SampleBuf,
     ) -> SampleBuf:
         base_pitch = pitch
-        pitch = pitch + ctl.vco.mod**3 * (lfo_value - 0.5) / 6
+        pitch = pitch + ctl.vco.mod * (lfo_value - 0.5)
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo_value

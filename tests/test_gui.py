@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import sys
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from pathlib import Path
 
 import pytest
 
@@ -149,6 +152,37 @@ def test_app_writes_state_from_controls(monkeypatch: pytest.MonkeyPatch) -> None
     finally:
         assert app.application is not None
         app.application.close()
+
+
+def test_app_persists_control_state(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr(sys, 'argv', ['/work/test1.py'])
+
+    state = Controls(gain=0.25, inner=Inner(level=0.75, mode=2))
+    app = App(Controls)
+    app.bind(state)
+    app.build(Grid())
+    app._save_state()
+
+    state_file = tmp_path / '.local' / 'state' / 'pysound' / 'test1.json'
+    assert json.loads(state_file.read_text()) == {
+        'gain': 0.25,
+        'inner': {
+            'level': 0.75,
+            'mode': 2,
+        },
+    }
+
+    restored = Controls(gain=0, inner=Inner(level=0, mode=0))
+    restored_app = App(Controls)
+    restored_app.bind(restored)
+    restored_app.build(Grid())
+    restored_app._restore_state()
+
+    assert restored == state
 
 
 def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
