@@ -20,7 +20,7 @@ from pysound import (
     sinsum,
     square_partials,
 )
-from pysound.gui import VScale, field, invpow2, pow2
+from pysound.gui import VScale, field, invpow2, pow2, pow3
 from pysound.types import AnyBuf, SampleBuf
 
 square_t = sinsum(2048, square_partials(20))
@@ -30,14 +30,14 @@ OCTAVES = (2.0, 1.0, 0.0, -1.0, -2.0)
 
 @dataclass
 class Lfo:
-    rate: float = field(0, range=(0, 1), widget=VScale)
+    rate: float = field(0, range=(0, 1), map=pow3, widget=VScale)
     form: int = field(0, choices=('tri', 'square', 'shold', 'noise'), label='Type')
 
 
 @dataclass
 class Vco:
     porta: float = field(0, range=(0, 200), widget=VScale)
-    mod: float = field(0, range=(0, 4/12), map=pow2, widget=VScale)
+    mod: float = field(0, range=(0, 1), map=pow3, widget=VScale)
     octave: int = field(2, choices=('2', '4', '8', '16', '32'))
     pw: float = field(0, range=(0, 0.4), widget=VScale)
     angle: float = field(1, range=(1, 1.7), label='Ang', widget=VScale)
@@ -69,11 +69,18 @@ class Env:
     sustain: float = field(0, range=(0, 1), label='S', widget=VScale)
     release: float = field(0, range=(0, 10000), map=pow2, label='R', widget=VScale)
 
+
 @dataclass
 class Fx:
     volume: float = field(1, range=(0, 1), label='Vol', nl=True)
     reverb: float = field(0.1, range=(0, 1), label='Rev')
     decay: float = field(0.9, range=(0.6, 0.999), label='Decay', map=invpow2)
+
+
+@dataclass
+class Vca:
+    mode: int = field(1, choices=('Env', 'Gate'))
+
 
 @dataclass(kw_only=True)
 class Sh101:
@@ -82,6 +89,7 @@ class Sh101:
     vco: Vco
     mixer: Mixer
     vcf: Vcf
+    vca: Vca
     env: Env
 
 
@@ -103,7 +111,7 @@ def vco(
         env_value: SampleBuf,
     ) -> SampleBuf:
         base_pitch = pitch
-        pitch = pitch + ctl.vco.mod * (lfo_value - 0.5)
+        pitch = pitch + ctl.vco.mod * (lfo_value - 0.5) / 3.0
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo_value
@@ -155,7 +163,7 @@ def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
 
     def sgen() -> SampleBuf:
         f = ctl.lfo.form
-        freq = ctl.lfo.rate**3 * 100
+        freq = ctl.lfo.rate * 100
         psig = p(freq)
         if f == 0:  # tri
             psig = abs(psig - 0.5) * 2
@@ -197,7 +205,8 @@ def synth(ctl: Sh101) -> ps.Synth:
             gate=params.gate,
             trigger=params.trigger,
         )
-        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * env_value
+        ev = params.gate if ctl.vca.mode == 1 else env_value
+        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * ev
 
         rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
         return (dry + rvr_wet * ctl.fx.reverb) * ctl.fx.volume
