@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
 import pysound as ps
 from pysound import (
     dcfilter,
+    ensure_buf,
     filters,
     line,
     noise,
@@ -19,7 +21,6 @@ from pysound import (
     shold,
     sinsum,
     square_partials,
-    ensure_buf
 )
 from pysound.gui import VScale, field, invpow2, pow2, pow3
 from pysound.types import AnyBuf, SampleBuf
@@ -94,9 +95,50 @@ class Sh101:
     env: Env
 
 
+class LfoFrame:
+    def __init__(
+        self,
+        phase: SampleBuf,
+        form: int,
+        hold: Callable[[SampleBuf, SampleBuf], SampleBuf],
+        lowpass: Callable[[SampleBuf, float | SampleBuf, float], SampleBuf],
+    ) -> None:
+        self.phase = phase
+        self.form = form
+        self.hold = hold
+        self.lowpass = lowpass
+
+    @cached_property
+    def triangle(self) -> SampleBuf:
+        return abs(self.phase - 0.5) * 2
+
+    @cached_property
+    def square(self) -> SampleBuf:
+        return (self.phase > 0.5).astype(np.float32)  # type: ignore[return-value]
+
+    @cached_property
+    def sample_hold(self) -> SampleBuf:
+        source = (noise() + 1) / 2
+        return self.lowpass(self.hold(source, self.phase), 0.1, 0.0)
+
+    @cached_property
+    def random(self) -> SampleBuf:
+        return (noise() + 1) / 2
+
+    @cached_property
+    def selected(self) -> SampleBuf:
+        if self.form == 0:
+            return self.triangle
+        if self.form == 1:
+            return self.square
+        if self.form == 2:
+            return self.sample_hold
+        return self.random
+
+
 def vco(
     ctl: Sh101,
-) -> Callable[[float | SampleBuf, SampleBuf, SampleBuf], SampleBuf]:
+) -> Callable[[float | SampleBuf, LfoFrame, SampleBuf], SampleBuf]:
     saw_g = poly_saw()
     sqr_g = poly_square()
     sub_sqr_g = poly_square()
@@ -108,14 +150,14 @@ def vco(
 
     def gen(
         pitch: float | SampleBuf,
-        lfo_value: SampleBuf,
+        lfo: LfoFrame,
         env_value: SampleBuf,
     ) -> SampleBuf:
         base_pitch = pitch
-        pitch = pitch + ctl.vco.mod * (lfo_value - 0.5) / 3.0
+        pitch = pitch + ctl.vco.mod * (lfo.selected - 0.5) / 3.0
 
         if ctl.vco.pw_mod == 0:
-            pw = ctl.vco.pw * lfo_value
+            pw = ctl.vco.pw * lfo.triangle
         elif ctl.vco.pw_mod == 1:
             pw = pw_line(ctl.vco.pw, 10)
         else:
@@ -157,26 +199,14 @@ def vcf(ctl: Sh101) -> Callable[[SampleBuf, SampleBuf, SampleBuf], SampleBuf]:
     return process
 
 
-def lfo(ctl: Sh101) -> Callable[[], SampleBuf]:
+def lfo(ctl: Sh101) -> Callable[[], LfoFrame]:
     p = phasor()
     sh = shold()
     lp = filters.lowpass()
 
-    def sgen() -> SampleBuf:
-        f = ctl.lfo.form
-        freq = ctl.lfo.rate * 100
-        psig = p(freq)
-        if f == 0:  # tri
-            psig = abs(psig - 0.5) * 2
-        elif f == 1:  # square
-            psig = (psig > 0.5).astype(np.float32)  # type: ignore[assignment]
-        elif f == 2:  # s-hold
-            n = (noise() + 1) / 2
-            psig = lp(sh(n, psig), 0.1)
-        elif f == 3:  # noise
-            psig = (noise() + 1) / 2
-
-        return psig
+    def sgen() -> LfoFrame:
+        phase = p(ctl.lfo.rate * 100)
+        return LfoFrame(phase, ctl.lfo.form, sh, lp)
 
     return sgen
 
@@ -198,7 +228,7 @@ def synth(ctl: Sh101) -> ps.Synth:
         pitch: float | SampleBuf = base_pitch
         if ctl.vco.porta > 0 and not isinstance(base_pitch, np.ndarray):
             pitch = pitch_line(base_pitch, ctl.vco.porta)
-        lfo_value = lfo_s()
+        lfo_frame = lfo_s()
         env_value = env(
             ctl.env.attack,
             ctl.env.decay,
@@ -209,7 +239,14 @@ def synth(ctl: Sh101) -> ps.Synth:
         )
         gate_value = gate_filter(ensure_buf(params.gate), 0.05)
         ev = gate_value if ctl.vca.mode == 1 else env_value
-        dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * ev
+        dry = (
+            vcf_p(
+                vco_s(pitch, lfo_frame, env_value),
+                env_value,
+                lfo_frame.selected,
+            )
+            * ev
+        )
 
         rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
         return (dry + rvr_wet * ctl.fx.reverb) * ctl.fx.volume

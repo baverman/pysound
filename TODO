@@ -2,5 +2,4 @@
 
 # SH-101
 * ENV modes gate+trig/gate/LFO
-* PW LFO should use triangle only
 * shold pitch mod should have more wide range (map to semitones?)
