@@ -838,9 +838,7 @@ def env_adsr(
             effective_gate = gate_high or trigger_high
             previous_effective_gate = previous_gate or previous_trigger
 
-            if (effective_gate and not previous_effective_gate) or (
-                trigger_high and not previous_trigger
-            ):
+            if trigger_high or (gate_high and not previous_gate):
                 do_trigger()
             elif previous_effective_gate and not effective_gate:
                 do_stop()

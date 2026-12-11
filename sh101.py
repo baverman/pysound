@@ -19,6 +19,7 @@ from pysound import (
     shold,
     sinsum,
     square_partials,
+    ensure_buf
 )
 from pysound.gui import VScale, field, invpow2, pow2, pow3
 from pysound.types import AnyBuf, SampleBuf
@@ -67,7 +68,7 @@ class Env:
     attack: float = field(8, range=(1, 5000), map=pow2, label='A', widget=VScale)
     decay: float = field(200, range=(1, 10000), map=pow2, label='D', widget=VScale)
     sustain: float = field(0, range=(0, 1), label='S', widget=VScale)
-    release: float = field(0, range=(0, 10000), map=pow2, label='R', widget=VScale)
+    release: float = field(0, range=(1, 10000), map=pow2, label='R', widget=VScale)
 
 
 @dataclass
@@ -189,6 +190,7 @@ def synth(ctl: Sh101) -> ps.Synth:
     rvr_lp = filters.lowpass()
     rvr = ps.reverb(5)
     ap = ps.allpass(0.1)
+    gate_filter = filters.lowpass()
 
     @ps.synth(env)
     def gen(params: ps.Params) -> AnyBuf:
@@ -205,7 +207,8 @@ def synth(ctl: Sh101) -> ps.Synth:
             gate=params.gate,
             trigger=params.trigger,
         )
-        ev = params.gate if ctl.vca.mode == 1 else env_value
+        gate_value = gate_filter(ensure_buf(params.gate), 0.05)
+        ev = gate_value if ctl.vca.mode == 1 else env_value
         dry = vcf_p(vco_s(pitch, lfo_value, env_value), env_value, lfo_value) * ev
 
         rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)

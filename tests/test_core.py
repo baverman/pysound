@@ -191,6 +191,16 @@ def test_env_adsr_uses_gate_and_trigger_inputs() -> None:
     assert not env.active
 
 
+def test_env_adsr_retriggers_on_consecutive_trigger_blocks() -> None:
+    env = core.env_adsr(stopped=True, rise_k=0)
+
+    first = env(128, 0, 1, 0, gate=1, trigger=1).copy()
+    second = env(128, 0, 1, 0, gate=1, trigger=1).copy()
+
+    assert np.isclose(first[-1], 0.5)
+    assert np.isclose(second[-1], 0.75)
+
+
 def test_env_adsr_reads_only_first_control_sample() -> None:
     env = core.env_adsr(stopped=True)
     gate = core.ensure_buf(1)
