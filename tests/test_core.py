@@ -230,6 +230,7 @@ def test_mono_releasing_current_note_restores_previous_note() -> None:
     voice = core.mono(synth)
     voice.note_on(0, 48, 0.25)
     voice.note_on(0, 60, 0.75)
+    voice()
 
     voice.note_off(0, 60)
     voice()
@@ -250,6 +251,7 @@ def test_mono_trigger_is_one_block() -> None:
     voice()
     voice()
 
+    assert synth.params[0].trigger == 0.0
     assert synth.params[-2].trigger == 1.0
     assert synth.params[-1].trigger == 0.0
 
@@ -261,17 +263,6 @@ def test_mono_applies_note_velocity() -> None:
     result = voice()
 
     assert np.allclose(result[:, -1], 0.25)
-
-
-def test_mono_can_disable_retrigger() -> None:
-    synth = _Synth()
-    voice = core.mono(synth, core.MonoControls(retrigger=False))
-    voice.note_on(0, 48, 1.0)
-    voice.note_on(0, 60, 1.0)
-
-    voice()
-
-    assert synth.params[-1].trigger == 0.0
 
 
 def test_poly_replaces_repeated_note_and_removes_finished_release() -> None:

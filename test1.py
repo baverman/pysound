@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import sh101
 
 # import dfam
-from pysound import BUFSIZE, FREQ, MonoControls, Player, gui, kbd_player, mono, tntparser
+from pysound import BUFSIZE, FREQ, Player, gui, kbd_player, mono, tntparser
 from pysound.gui import field
 from pysound.types import AudioStream
 
@@ -14,7 +14,6 @@ from pysound.types import AudioStream
 class Controls:
     master_volume: float = field(0.2, range=(0, 1), resolution=0.01)
     tempo: float = field(220, range=(50, 600), nl=True)
-    mono: MonoControls = field(hidden=True)
     sh101: sh101.Sh101
 
 
@@ -35,7 +34,7 @@ def gen(ctl: Controls) -> AudioStream:
     taker = tntparser.take_until(notes.loop())
 
     player = Player()
-    player.set_voice(0, mono(sh101.synth(ctl.sh101), ctl.mono))
+    player.set_voice(0, mono(sh101.synth(ctl.sh101)))
 
     seq = tntparser.player_event_adapter(FREQ, BUFSIZE)
     kp = kbd_player(channel=0)

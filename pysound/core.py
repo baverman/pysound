@@ -45,11 +45,6 @@ class Params:
     trigger: float | SampleBuf = 0.0
 
 
-@dataclass
-class MonoControls:
-    retrigger: bool = True
-
-
 class Envelope(Protocol):
     active: bool
 
@@ -369,9 +364,8 @@ class timeline[R, *Args]:
 
 
 class mono:
-    def __init__(self, synth: Synth, ctl: MonoControls | None = None) -> None:
+    def __init__(self, synth: Synth) -> None:
         self.synth = synth
-        self.ctl = ctl or MonoControls()
         self.mnote: int | None = None
         self.pitch = 0.0
         self.volume = 0.0
@@ -381,15 +375,13 @@ class mono:
         self.stack: list[tuple[int, float]] = []
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
-        held = self.mnote is not None
         if self.mnote is not None:
             self.stack.append((self.mnote, self.volume))
+            self.trigger = True
         self.mnote = mnote
         self.pitch = mtop(mnote)
         self.volume = volume
         self.gate = True
-        if held and self.ctl.retrigger:
-            self.trigger = True
 
     def remove(self, _channel: Any, mnote: int) -> None:
         if mnote != self.mnote:
@@ -398,8 +390,7 @@ class mono:
         if self.stack:
             self.mnote, self.volume = self.stack.pop()
             self.pitch = mtop(self.mnote)
-            if self.ctl.retrigger:
-                self.trigger = True
+            self.trigger = True
         else:
             self.mnote = None
             self.gate = False
