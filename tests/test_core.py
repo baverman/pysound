@@ -154,11 +154,12 @@ class _Envelope:
 class _Synth:
     def __init__(self) -> None:
         self.env = _Envelope()
+        self.release_tail = False
         self.params: list[core.Params] = []
 
     def __call__(self, params: core.Params) -> AnyBuf:
         self.params.append(params)
-        self.env.active = bool(params.gate)
+        self.env.active = bool(params.gate) or self.release_tail
         return core.ensure_buf(1)
 
 
@@ -211,81 +212,119 @@ def test_env_adsr_reads_only_first_control_sample() -> None:
     assert not env.active
 
 
-def test_mono_releasing_background_note_keeps_current_note() -> None:
+class _Instrument:
+    def __init__(self) -> None:
+        self.synths: list[_Synth] = []
+
+    def create_voice(self) -> _Synth:
+        synth = _Synth()
+        self.synths.append(synth)
+        return synth
+
+
+def test_voices_releasing_displaced_note_keeps_current_note() -> None:
     synth = _Synth()
-    voice = core.mono(synth)
-    voice.note_on(0, 48, 0.25)
-    voice.note_on(0, 60, 0.75)
+    player = core.voices(synth)
+    player.note_on(0, 48, 0.25)
+    player.note_on(0, 60, 0.75)
+    player.note_off(0, 48)
 
-    voice.note_off(0, 48)
+    assert np.allclose(player()[:, -1], 0.75)
+    assert synth.params[-1].pitch == core.mtop(60)
 
-    assert voice.mnote == 60
-    assert voice.pitch == core.mtop(60)
-    assert voice.volume == 0.75
-    assert voice.stack == []
+    player.note_off(0, 60)
+    player()
+    assert len(player) == 0
 
 
-def test_mono_releasing_current_note_restores_previous_note() -> None:
+def test_voices_restore_pitch_and_smooth_velocity() -> None:
     synth = _Synth()
-    voice = core.mono(synth)
-    voice.note_on(0, 48, 0.25)
-    voice.note_on(0, 60, 0.75)
-    voice()
+    player = core.voices(synth)
+    player.note_on(0, 48, 0.25)
+    player()
+    player.note_on(0, 60, 0.75)
+    player()
+    player()
+    assert [p.trigger for p in synth.params] == [0, 1, 0]
+    player.note_off(0, 60)
 
-    voice.note_off(0, 60)
-    voice()
-
-    assert voice.mnote == 48
-    assert voice.pitch == core.mtop(48)
-    assert voice.volume == 0.25
-    assert synth.params[-1].trigger == 1.0
-
-
-def test_mono_trigger_is_one_block() -> None:
-    synth = _Synth()
-    voice = core.mono(synth)
-    voice.note_on(0, 48, 1.0)
-    voice()
-    voice.note_on(0, 60, 1.0)
-
-    voice()
-    voice()
-
-    assert synth.params[0].trigger == 0.0
-    assert synth.params[-2].trigger == 1.0
-    assert synth.params[-1].trigger == 0.0
-
-
-def test_mono_applies_note_velocity() -> None:
-    voice = core.mono(_Synth())
-    voice.note_on(0, 48, 0.25)
-
-    result = voice()
-
+    result = player()
+    assert synth.params[-1] == core.Params(core.mtop(48), gate=1, trigger=1)
+    assert 0.25 < result[0, 0] < 0.75
     assert np.allclose(result[:, -1], 0.25)
 
 
-def test_poly_replaces_repeated_note_and_removes_finished_release() -> None:
-    synths: list[_Synth] = []
+def test_unlimited_voices_reuse_held_notes_but_drop_finished_voices() -> None:
+    instrument = _Instrument()
+    player = core.voices(instrument.create_voice)
+    player.note_on(0, 48, 0.25)
+    player.note_on(0, 48, 0.75)
+    player.note_on(0, 60, 0.5)
 
-    def make_synth() -> _Synth:
-        synth = _Synth()
-        synths.append(synth)
-        return synth
+    result = player()
+    assert len(player) == len(instrument.synths) == 2
+    assert instrument.synths[0].params[-1].trigger == 1
+    assert np.allclose(result[:, -1], 1.25)
 
-    voice = core.poly(make_synth)
-    voice.note_on(0, 48, 0.25)
-    voice.note_on(0, 48, 0.75)
+    player.note_off(0, 48)
+    player()
+    assert len(player) == 1
+    player.note_on(0, 48, 1.0)
+    assert len(instrument.synths) == 3
 
-    assert len(voice) == 1
-    assert len(synths) == 2
 
-    result = voice()
-    assert synths[-1].params[-1].pitch == core.mtop(48)
-    assert synths[-1].params[-1].gate == 1.0
-    assert np.allclose(result, 0.75)
+def test_voices_steal_oldest_and_restore_last_displaced_note() -> None:
+    instrument = _Instrument()
+    player = core.voices(instrument, count=2)
+    for note in (48, 50, 52, 54):
+        player.note_on(0, note, 1.0)
+        player()
 
-    voice.note_off(0, 48)
-    voice()
+    first, second = instrument.synths
+    assert first.params[-1].pitch == core.mtop(52)
+    assert second.params[-1] == core.Params(core.mtop(54), trigger=1)
+    player.note_off(0, 52)
+    player()
+    assert first.params[-1] == core.Params(core.mtop(50), trigger=1)
+    player.note_off(0, 54)
+    player()
+    assert second.params[-1] == core.Params(core.mtop(48), trigger=1)
 
-    assert len(voice) == 0
+
+def test_voices_reuse_idle_voice_before_creating_another() -> None:
+    instrument = _Instrument()
+    player = core.voices(instrument, count=2)
+    player.note_on(0, 48, 0.25)
+    player()
+    player.note_off(0, 48)
+    assert np.allclose(player()[:, -1], 0.25)
+    assert len(player) == 0
+
+    player.note_on(0, 60, 1.0)
+    player()
+    assert len(instrument.synths) == 1
+    assert instrument.synths[0].params[-1] == core.Params(core.mtop(60))
+
+
+def test_voices_hard_limit_includes_releasing_voices() -> None:
+    instrument = _Instrument()
+    player = core.voices(instrument, count=3)
+    for note in (48, 50, 52):
+        player.note_on(0, note, 1.0)
+    player()
+    held, released, reused = instrument.synths
+    released.release_tail = True
+    player.note_off(0, 52)
+    player.note_off(0, 50)
+    player.note_on(0, 54, 1.0)
+    player()
+
+    assert len(player) == 3
+    assert held.params[-1] == core.Params(core.mtop(48))
+    assert released.params[-1].gate == 0
+    assert reused.params[-1] == core.Params(core.mtop(54), trigger=1)
+
+    player.note_on(0, 56, 1.0)
+    player()
+    assert len(instrument.synths) == 3
+    assert released.params[-1] == core.Params(core.mtop(56), trigger=0)

@@ -1,7 +1,8 @@
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["pysound"]
+# packages = ["pysound"]
+files = ['pysound', 'pure*.py', 'test1.py']
 
 # [[tool.mypy.overrides]]
 # module = ["anytree", "anytree.*"]

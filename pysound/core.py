@@ -56,6 +56,13 @@ class Synth(Protocol):
     def __call__(self, params: Params) -> AnyBuf: ...
 
 
+class Instrument(Protocol):
+    def create_voice(self) -> Synth: ...
+
+
+type VoiceSource = Synth | Instrument | Callable[[], Synth]
+
+
 def synth(env: Envelope) -> Callable[[Callable[[Params], AnyBuf]], Synth]:
     """Attach the authoritative envelope to a synth processor."""
 
@@ -363,48 +370,6 @@ class timeline[R, *Args]:
         return result
 
 
-class mono:
-    def __init__(self, synth: Synth) -> None:
-        self.synth = synth
-        self.mnote: int | None = None
-        self.pitch = 0.0
-        self.volume = 0.0
-        self.gate = False
-        self.trigger = False
-        self.vol_line = line()
-        self.stack: list[tuple[int, float]] = []
-
-    def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
-        if self.mnote is not None:
-            self.stack.append((self.mnote, self.volume))
-            self.trigger = True
-        self.mnote = mnote
-        self.pitch = mtop(mnote)
-        self.volume = volume
-        self.gate = True
-
-    def remove(self, _channel: Any, mnote: int) -> None:
-        if mnote != self.mnote:
-            self.stack = [(note, volume) for note, volume in self.stack if note != mnote]
-            return
-        if self.stack:
-            self.mnote, self.volume = self.stack.pop()
-            self.pitch = mtop(self.mnote)
-            self.trigger = True
-        else:
-            self.mnote = None
-            self.gate = False
-
-    note_off = remove
-
-    def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
-        result = pass_buf(result, 2)
-        data = self.synth(Params(self.pitch, float(self.gate), float(self.trigger)))
-        self.trigger = False
-        result += data * self.vol_line(self.volume, 10)
-        return result
-
-
 def ensure_gen(
     thing: Iterator[BufT] | Callable[[], BufT | None],
 ) -> Callable[[], BufT | None]:
@@ -431,46 +396,102 @@ class menv:
         return any(it.active for it in self._envs)
 
 
-@dataclass
-class _PolyAllocation:
-    synth: Synth
-    pitch: float
-    volume: float
-    gate: bool = True
+class _Voice:
+    def __init__(self, synth: Synth) -> None:
+        self.synth = synth
+        self.pitch = 0.0
+        self.volume = 0.0
+        self.vol_line = line()
+        self.gate = False
+        self.trigger = False
+        self.previous_gate = False
+
+    def assign(self, mnote: int, volume: float) -> None:
+        self.pitch = mtop(mnote)
+        self.volume = volume
+        # A release between blocks may not have reached the synth yet.
+        self.trigger = self.gate or self.previous_gate
+        self.gate = True
+
+    def render(self) -> AnyBuf:
+        data = self.synth(Params(self.pitch, float(self.gate), float(self.trigger)))
+        self.previous_gate = self.gate
+        self.trigger = False
+        return data * self.vol_line(self.volume, 10)
 
 
-class poly:
-    def __init__(self, synth_factory: Callable[[], Synth]) -> None:
-        self.synth_factory = synth_factory
-        self.allocations: dict[int, _PolyAllocation] = {}
+class voices:
+    """Allocate one persistent synth or up to count factory voices, including releases."""
+
+    def __init__(self, source: VoiceSource, count: int | None = None) -> None:
+        self._idle: list[_Voice] = []
+        self._create: Callable[[], Synth] | None = None
+        if hasattr(source, 'create_voice'):
+            self._create = source.create_voice
+        elif hasattr(source, 'env') and not isinstance(source, type):
+            self._idle.append(_Voice(cast(Synth, source)))
+            count = 1
+        else:
+            self._create = cast(Callable[[], Synth], source)
+        self.count = count
+        # Held notes keep key-down order, even when their voice is stolen.
+        self._held: dict[int, float] = {}
+        self._assigned: dict[int, _Voice] = {}
+
+    def _allocate(self, mnote: int) -> _Voice:
+        if mnote in self._assigned:
+            return self._assigned.pop(mnote)
+        if self._idle:
+            return self._idle.pop()
+        if self.count is None or len(self._assigned) < self.count:
+            assert self._create is not None
+            return _Voice(self._create())
+        # Released voices are reinserted in note-off order.
+        for note, voice in self._assigned.items():
+            if not voice.gate:
+                return self._assigned.pop(note)
+        oldest = next(note for note in self._held if note in self._assigned)
+        return self._assigned.pop(oldest)
 
     def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
-        self.allocations[mnote] = _PolyAllocation(
-            self.synth_factory(), mtop(mnote), volume
-        )
+        if self.count == 0:
+            return
+        voice = self._allocate(mnote)
+        self._held.pop(mnote, None)
+        self._held[mnote] = volume
+        voice.assign(mnote, volume)
+        self._assigned[mnote] = voice
 
     def note_off(self, _channel: Any, mnote: int) -> None:
-        if allocation := self.allocations.get(mnote):
-            allocation.gate = False
+        if mnote not in self._held:
+            return
+        del self._held[mnote]
+        voice = self._assigned.pop(mnote, None)
+        if voice is None:
+            return
+        if len(self._held) > len(self._assigned):
+            note = next(n for n in reversed(self._held) if n not in self._assigned)
+            voice.assign(note, self._held[note])
+            self._assigned[note] = voice
+        else:
+            voice.gate = False
+            voice.trigger = False
+            self._assigned[mnote] = voice
 
     def __len__(self) -> int:
-        return len(self.allocations)
+        return len(self._assigned)
 
     def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
         result = pass_buf(result, 2)
-        toremove: list[int] = []
-
-        for mnote, allocation in self.allocations.items():
-            data = allocation.synth(
-                Params(allocation.pitch, float(allocation.gate))
-            )
-            result += data * allocation.volume
-            if not allocation.gate and not allocation.synth.env.active:
-                toremove.append(mnote)
-
-        for mnote in toremove:
-            self.allocations.pop(mnote)
-
+        finished: list[int] = []
+        for note, voice in self._assigned.items():
+            result += voice.render()
+            if not voice.gate and not voice.synth.env.active:
+                finished.append(note)
+        for note in finished:
+            voice = self._assigned.pop(note)
+            if self.count is not None:
+                self._idle.append(voice)
         return result
 
 
