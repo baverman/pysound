@@ -591,6 +591,32 @@ def test_sdl_updates_layout_before_next_input_and_render(monkeypatch: pytest.Mon
         app.close()
 
 
+def test_sdl_resize_updates_layout_and_repaints_entire_surface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    paints: list[Rect] = []
+
+    class RecordingLabel(Label):
+        def draw(self, context: cairo.Context, damage: Rect) -> None:
+            paints.append(damage)
+
+    app = Application()
+    try:
+        root = RecordingLabel('')
+        window = app.create_window('Resize', root, (100, 60), scale=1.5, show=False)
+        assert window.render()
+        for width, height in [(180, 90), (80, 40)]:
+            paints.clear()
+            window.resize((width * 1.5, height * 1.5))
+            assert window.render()
+            assert root.bounds == Rect(0, 0, width, height)
+            assert paints == [root.bounds]
+            assert not window.render()
+    finally:
+        app.close()
+
+
 def test_sdl_partial_paint_ignores_handled_events(monkeypatch: pytest.MonkeyPatch) -> None:
     class RecordingLabel(Label):
         def __init__(self, text: str) -> None:

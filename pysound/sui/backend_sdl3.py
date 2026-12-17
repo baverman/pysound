@@ -160,13 +160,21 @@ class Window:
         self._full_repaint = True
 
     def _ensure_layout(self) -> None:
+        if self._size_changed:
+            self._size_changed = False
+            width, height = self._pixel_size()
+            if (width, height) != (self._width, self._height):
+                self._create_rendering_resources(width, height)
+                self._width, self._height = width, height
+                self._root_parent.layout_dirty = True
         if self._root_parent.layout_dirty:
             self.layout()
 
     @property
     def _needs_paint(self) -> bool:
         return (
-            self._full_repaint
+            self._size_changed
+            or self._full_repaint
             or self._root_parent.layout_dirty
             or bool(self._root_parent.pending_damage)
         )
@@ -182,13 +190,6 @@ class Window:
         regions = self._damage_regions(pending)
         if not regions:
             return False
-
-        if self._size_changed:
-            self._size_changed = False
-            w, h = self._pixel_size()
-            if (w, h) != (self._width, self._height):
-                self._width, self._height = w, h
-                self._create_rendering_resources(w, h)
 
         context = self.context
         outlines: list[tuple[int, int, int, int]] = []
