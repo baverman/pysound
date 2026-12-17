@@ -120,6 +120,13 @@ LIGHT: dict[str, StyleOverrides] = {
     },
     'window': {'bg': {'ref': 'color_base'}},
     'label': {'extends': ['body']},
+    'value_label': {
+        'extends': ['label'],
+        'bg': {'ref': 'color_content'},
+        'content': {'color': {'ref': 'color_light_text'}},
+        'border': {'radius': {'ref': 'radius_1'}},
+        'padding': 4,
+    },
     'entry': {
         'extends': ['body'],
         'width': 160,

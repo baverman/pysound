@@ -113,6 +113,42 @@ class Widget:
         if parent is not None:
             parent.invalidate_layout()
 
+    def _window_origin(self) -> tuple[RootWidget, float, float]:
+        current = self
+        x = y = 0.0
+        while not isinstance(current, RootWidget):
+            x += current.bounds.x
+            y += current.bounds.y
+            current = current.parent
+        return current, x, y
+
+    def _floating_layer(self) -> FloatingLayer:
+        root, _, _ = self._window_origin()
+        if root.floating is None:
+            raise RuntimeError('widget has no window overlay')
+        return root.floating
+
+    def show_floating(self, widget: Widget, x: float, y: float) -> None:
+        """Show a non-interactive widget at coordinates relative to this widget."""
+        layer = self._floating_layer()
+        layer._adopt(widget)
+        widget.set_theme(self.theme)
+        layer.items.append((self, widget, x, y))
+        layer.place(self, widget, x, y)
+
+    def move_floating(self, widget: Widget, x: float, y: float) -> None:
+        layer = self._floating_layer()
+        index = layer.index(self, widget)
+        if layer.items[index][2:] != (x, y):
+            layer.items[index] = (self, widget, x, y)
+            layer.place(self, widget, x, y)
+
+    def hide_floating(self, widget: Widget) -> None:
+        layer = self._floating_layer()
+        del layer.items[layer.index(self, widget)]
+        layer.invalidate_paint(widget.bounds)
+        del widget.parent
+
     @contextmanager
     def _track_size(self) -> Iterator[None]:
         before = self.size
@@ -211,6 +247,7 @@ class RootWidget(Widget):
         super().__init__()
         self.layout_dirty = False
         self.pending_damage: list[Rect] = []
+        self.floating: FloatingLayer | None = None
 
     @property
     def size(self) -> Size:
@@ -228,6 +265,39 @@ class RootWidget(Widget):
     def invalidate_paint(self, rect: Rect | None = None) -> None:
         if rect is not None:
             self.pending_damage.append(rect)
+
+
+class FloatingLayer(RootWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[tuple[Widget, Widget, float, float]] = []
+
+    def iter_children(self) -> Iterator[Widget]:
+        for _, widget, _, _ in self.items:
+            yield widget
+
+    def index(self, owner: Widget, widget: Widget) -> int:
+        for index, (parent, child, _, _) in enumerate(self.items):
+            if owner is parent and widget is child:
+                return index
+        raise ValueError('widget is not floating for this owner')
+
+    def place(self, owner: Widget, widget: Widget, x: float, y: float) -> None:
+        _, ox, oy = owner._window_origin()
+        old = widget.bounds
+        widget.layout(Rect(ox + x, oy + y, *widget.size))
+        if old != widget.bounds:
+            self.invalidate_paint(old)
+        self.invalidate_paint(widget.bounds)
+
+    def layout(self, bounds: Rect) -> None:
+        self.bounds = bounds
+        self.layout_dirty = False
+        for item in self.items:
+            self.place(*item)
+
+    def draw(self, context: cairo.Context[Any], damage: Rect) -> None:
+        self._draw_children(context, damage)
 
 
 class Panel(Widget):

@@ -778,3 +778,56 @@ def test_pipe_composes_referenced_transform_with_local_operations() -> None:
 
     darker = shift_lightness(button.style.bg, -0.05)
     assert button.hovered_style.bg == shift_lightness(darker, 0.02)
+
+
+def test_floating_widgets_share_overlay_and_restore_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    monkeypatch.delenv('SUI_DEBUG_DAMAGE', raising=False)
+    app = Application()
+    try:
+        root = Label('', style={'bg': '#0000ff'})
+        window = app.create_window('Floating', root, (80, 60), scale=1, show=False)
+        assert window.render()
+        assert window._overlay is None
+        main = bytes(window.surface.get_data())
+
+        def pixel(x: int, y: int) -> int:
+            data = ffi.new('Uint32 *')
+            dest = sdl3.SDL_CreateSurfaceFrom(1, 1, sdl3.SDL_PIXELFORMAT_ARGB8888, data, 4)
+            try:
+                rect = ffi.new('SDL_Rect *', (x, y, 1, 1))
+                src = sdl3.SDL_GetWindowSurface(window._window)
+                sdl3.SDL_BlitSurface(src, rect, dest, ffi.NULL)
+                return int(data[0]) & 0xFFFFFF
+            finally:
+                sdl3.SDL_DestroySurface(dest)
+
+        bottom = Label('', size=(20, 20), style={'bg': '#00ff00'})
+        top = Label('', size=(20, 20), style={'bg': '#ff000080'})
+        root.show_floating(bottom, 5, 5)
+        root.show_floating(top, 15, 5)
+        assert window.render()
+        assert pixel(10, 10) == 0x00FF00
+        assert pixel(20, 10) == 0x807F00
+        assert pixel(30, 10) == 0x80007F
+        assert root.hit_test(20, 10) is root
+        overlay = window._overlay
+        root.move_floating(top, 45, 5)
+        assert window.render()
+        assert window._overlay is overlay
+        assert pixel(20, 10) == 0x00FF00
+        assert pixel(30, 10) == 0x0000FF
+        assert pixel(50, 10) == 0x80007F
+        assert bytes(window.surface.get_data()) == main
+        root.hide_floating(bottom)
+        assert window.render()
+        assert pixel(10, 10) == 0x0000FF
+        window.resize((120, 90))
+        assert window.render()
+        assert pixel(50, 10) == 0x80007F
+        root.hide_floating(top)
+        assert window.render()
+        assert pixel(50, 10) == 0x0000FF
+        assert not window.render()
+    finally:
+        app.close()

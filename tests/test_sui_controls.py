@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from typing import Literal
 
 import cairo
 import pytest
@@ -25,6 +26,7 @@ from pysound.sui.events import (
     KeyEvent,
     PointerEvent,
     TextInputEvent,
+    WindowEvent,
 )
 from pysound.sui.styles import LIGHT
 from pysound.sui.theme import Theme, hex_color
@@ -318,3 +320,40 @@ def test_knob_accepts_reversed_range() -> None:
 
     assert knob.value == 3
     assert changes == [3]
+
+
+@pytest.mark.parametrize('orientation', ['horizontal', 'vertical'])
+def test_slider_floating_value_label(
+    monkeypatch: pytest.MonkeyPatch, orientation: Literal['horizontal', 'vertical']
+) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    app = Application()
+    try:
+        slider = Slider(orientation=orientation, value_label='{:.2f}'.format)
+        root = Panel(slider)
+        window = app.create_window('Value', root, (250, 250), show=False)
+        window.render()
+        dispatcher = window.dispatcher
+        x, y = slider.bounds.x + 10, slider.bounds.y + 10
+        dispatcher.dispatch(root, PointerEvent(EventType.POINTER_DOWN, x, y, x, y, 1))
+        assert window.render()
+        (label,) = window._floating.iter_children()
+        assert isinstance(label, Label)
+        assert label.text == f'{slider.value:.2f}'
+        before = label.bounds
+        assert not before.intersection(slider.bounds)
+        assert dispatcher.captured is slider
+        dispatcher.dispatch(root, PointerEvent(EventType.POINTER_MOVE, 300, 300, 300, 300))
+        assert window.render()
+        assert label.bounds != before
+        assert label.text == ('1.00' if orientation == 'horizontal' else '0.00')
+        assert root.bounds.intersection(label.bounds) == label.bounds
+        if orientation == 'horizontal':
+            dispatcher.dispatch(root, PointerEvent(EventType.POINTER_UP, 300, 300, 300, 300, 1))
+        else:
+            dispatcher.dispatch(root, WindowEvent(EventType.FOCUS_LOST))
+        assert window.render()
+        assert window._overlay is None
+        assert dispatcher.captured is None
+    finally:
+        app.close()

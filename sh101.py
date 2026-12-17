@@ -32,7 +32,7 @@ OCTAVES = (2.0, 1.0, 0.0, -1.0, -2.0)
 
 @dataclass
 class Lfo:
-    rate: float = field(0, range=(0, 1), map=pow3, widget=VScale)
+    rate: float = field(0, range=(0, 100), map=pow3, widget=VScale)
     form: int = field(0, choices=('tri', 'square', 'shold', 'noise'), label='Type')
 
 
@@ -66,10 +66,10 @@ class Vcf:
 
 @dataclass
 class Env:
-    attack: float = field(8, range=(1, 5000), map=pow2, label='A', widget=VScale)
-    decay: float = field(200, range=(1, 10000), map=pow2, label='D', widget=VScale)
+    attack: float = field(8, range=(1, 5000), map=pow3, label='A', widget=VScale)
+    decay: float = field(200, range=(1, 10000), map=pow3, label='D', widget=VScale)
     sustain: float = field(0, range=(0, 1), label='S', widget=VScale)
-    release: float = field(0, range=(1, 10000), map=pow2, label='R', widget=VScale)
+    release: float = field(0, range=(1, 10000), map=pow3, label='R', widget=VScale)
 
 
 @dataclass
@@ -205,7 +205,7 @@ def lfo(ctl: Sh101) -> Callable[[], LfoFrame]:
     lp = filters.lowpass()
 
     def sgen() -> LfoFrame:
-        phase = p(ctl.lfo.rate * 100)
+        phase = p(ctl.lfo.rate)
         return LfoFrame(phase, ctl.lfo.form, sh, lp)
 
     return sgen

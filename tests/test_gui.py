@@ -112,6 +112,8 @@ def test_app_maps_state_to_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
         assert isinstance(gain, Slider)
         assert (gain.from_, gain.to) == (1.0, 0.0)
         assert gain.value == 0.25
+        assert gain.value_label is not None
+        assert gain.value_label(gain.value) == '0.25'
 
         state.gain = 0.0
         app._load_state()
@@ -120,6 +122,7 @@ def test_app_maps_state_to_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
         level = list(_control(app, ('inner', 'level')).iter_children())[-1]
         assert isinstance(level, Slider)
         assert level.orientation == 'vertical'
+        assert level.value_label is not None
 
         mode = list(_control(app, ('inner', 'mode')).iter_children())[-1]
         assert isinstance(mode, SegmentedSelector)

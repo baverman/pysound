@@ -39,9 +39,14 @@ def make_widget_panel() -> Panel:
         status.text = status_text()
         waveform.set_samples(preview_samples())
 
-    level = Slider(size=(160, 24), value=0.6, action=refresh)
+    level = Slider(size=(160, 24), value=0.6, action=refresh, value_label='{:.2f}'.format)
     offset = Slider(
-        size=(24, 120), from_=-0.4, to=0.4, orientation='vertical', action=refresh
+        size=(24, 120),
+        from_=-0.4,
+        to=0.4,
+        orientation='vertical',
+        action=refresh,
+        value_label='{:+.2f}'.format,
     )
     cycles = Knob(from_=1, to=8, value=3, step=1, action=refresh)
     shape = SegmentedSelector(

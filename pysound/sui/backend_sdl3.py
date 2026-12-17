@@ -23,7 +23,7 @@ from .layout import Align, align
 from .styles import LIGHT, WindowStyle
 from .theme import Theme
 from .types import Position, Rect, Size
-from .widgets import RootWidget, Widget
+from .widgets import FloatingLayer, RootWidget, Widget
 
 
 class ScheduledCall:
@@ -34,6 +34,25 @@ class ScheduledCall:
 
     def cancel(self) -> None:
         self.cancelled = True
+
+
+class _Buffer:
+    def __init__(self, width: int, height: int, blend_mode: int) -> None:
+        self.surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+        self.context = cairo.Context(self.surface)
+        # Keep Cairo's pixel memory pinned while SDL borrows it.
+        self._pixels = ffi.from_buffer(self.surface.get_data())
+        self.source = sdl3.SDL_CreateSurfaceFrom(
+            width, height, sdl3.SDL_PIXELFORMAT_ARGB8888, self._pixels, self.surface.get_stride()
+        )
+        try:
+            sdl3.SDL_SetSurfaceBlendMode(self.source, blend_mode)
+        except RuntimeError:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        sdl3.SDL_DestroySurface(self.source)
 
 
 class Window:
@@ -73,6 +92,8 @@ class Window:
         )
         self._key_listeners: list[Callable[[KeyEvent], None]] = []
         self._root_parent = RootWidget()
+        self._floating = FloatingLayer()
+        self._root_parent.floating = self._floating
         self._root_parent._adopt(root)
         root.set_theme(self.theme)
         if size is None:
@@ -99,7 +120,8 @@ class Window:
                 raise
             owner._owned.add(self)
         self.window_id = sdl3.SDL_GetWindowID(self._window)
-        self._source: sdl3.SDL_Surface | None = None
+        self._main: _Buffer | None = None
+        self._overlay: _Buffer | None = None
         self._width, self._height = self._pixel_size()
         self._device_ratio = self._width / window_width
         self.scale = zoom * self._device_ratio
@@ -156,6 +178,8 @@ class Window:
     def layout(self) -> None:
         self._root_parent.layout_dirty = False
         window_bounds = Rect(0.0, 0.0, self._width / self.scale, self._height / self.scale)
+        self._root_parent.bounds = window_bounds
+        self._floating.invalidate_layout()
         self.root.layout(align(window_bounds, self.root.size, (Align.STRETCH, Align.STRETCH)))
         self._full_repaint = True
 
@@ -177,22 +201,56 @@ class Window:
             or self._full_repaint
             or self._root_parent.layout_dirty
             or bool(self._root_parent.pending_damage)
+            or self._floating.layout_dirty
+            or bool(self._floating.pending_damage)
         )
 
     def render(self) -> bool:
         """Paint pending damage and return whether a frame was presented."""
         if self.closed or not self._needs_paint:
             return False
-        root = self.root
         self._ensure_layout()
-        pending = self._root_parent.pending_damage
-        self._root_parent.pending_damage = []
-        regions = self._damage_regions(pending)
-        if not regions:
+        layer = self._floating
+        if layer.layout_dirty:
+            layer.layout(self._root_parent.bounds)
+        regions = self._damage_regions(self._root_parent, self._full_repaint)
+        self._full_repaint = False
+        floating_regions = self._damage_regions(layer)
+        if not regions and not floating_regions:
             return False
 
-        context = self.context
+        assert self._main is not None
         outlines: list[tuple[int, int, int, int]] = []
+        if regions:
+            self._paint(self._main, self.root, regions, self.style.bg, outlines)
+        if layer.items:
+            if self._overlay is None:
+                self._overlay = _Buffer(*self.size, sdl3.SDL_BLENDMODE_BLEND_PREMULTIPLIED)
+            if floating_regions:
+                self._paint(self._overlay, layer, floating_regions, (0, 0, 0, 0), outlines)
+        elif self._overlay is not None:
+            self._overlay.close()
+            self._overlay = None
+
+        # SDL invalidates the window surface on resize.
+        target = sdl3.SDL_GetWindowSurface(self._window)
+        sdl3.SDL_BlitSurface(self._main.source, ffi.NULL, target, ffi.NULL)
+        if self._overlay is not None:
+            sdl3.SDL_BlitSurface(self._overlay.source, ffi.NULL, target, ffi.NULL)
+        if outlines:
+            self._draw_outlines(target, outlines)
+        sdl3.SDL_UpdateWindowSurface(self._window)
+        return True
+
+    def _paint(
+        self,
+        buffer: _Buffer,
+        root: Widget,
+        regions: list[Rect],
+        background: tuple[float, float, float, float],
+        outlines: list[tuple[int, int, int, int]],
+    ) -> None:
+        context = buffer.context
         for region in regions:
             # Clip in device pixels so the background clear does not leave partial pixels.
             left = math.floor(region.x * self.scale)
@@ -208,7 +266,7 @@ class Window:
             context.clip()
             context.save()
             context.set_operator(cairo.OPERATOR_SOURCE)
-            context.set_source_rgba(*self.style.bg)
+            context.set_source_rgba(*background)
             context.paint()
             context.restore()
             context.scale(self.scale, self.scale)
@@ -221,16 +279,7 @@ class Window:
             if root.visible:
                 root.draw(context, damage)
             context.restore()
-        self.surface.flush()
-
-        # SDL invalidates the window surface on resize.
-        target = sdl3.SDL_GetWindowSurface(self._window)
-        assert self._source is not None
-        sdl3.SDL_BlitSurface(self._source, ffi.NULL, target, ffi.NULL)
-        if outlines:
-            self._draw_outlines(target, outlines)
-        sdl3.SDL_UpdateWindowSurface(self._window)
-        return True
+        buffer.surface.flush()
 
     @staticmethod
     def _draw_outlines(target: sdl3.SDL_Surface, outlines: list[tuple[int, int, int, int]]) -> None:
@@ -243,10 +292,10 @@ class Window:
             edges.append((x + w - 1, y, 1, h))
         sdl3.SDL_FillSurfaceRects(target, edges, color)
 
-    def _damage_regions(self, pending: list[Rect]) -> list[Rect]:
-        bounds = Rect(0, 0, self._width / self.scale, self._height / self.scale)
-        if self._full_repaint:
-            self._full_repaint = False
+    def _damage_regions(self, layer: RootWidget, full: bool = False) -> list[Rect]:
+        pending, layer.pending_damage = layer.pending_damage, []
+        bounds = self._root_parent.bounds
+        if full:
             return [bounds]
         regions = [
             clipped for rect in pending if (clipped := bounds.intersection(rect)) is not None
@@ -296,34 +345,25 @@ class Window:
             child.close()
         self._owned.clear()
         self.application._windows.pop(self.window_id, None)
-        if self._source is not None:
-            sdl3.SDL_DestroySurface(self._source)
-            self._source = None
+        self._release_buffers()
         sdl3.SDL_DestroyWindow(self._window)
 
     def _pixel_size(self) -> tuple[int, int]:
         return sdl3.SDL_GetWindowSizeInPixels(self._window)
 
+    def _release_buffers(self) -> None:
+        if self._main is not None:
+            self._main.close()
+            self._main = None
+        if self._overlay is not None:
+            self._overlay.close()
+            self._overlay = None
+
     def _create_rendering_resources(self, width: int, height: int) -> None:
-        if self._source is not None:
-            sdl3.SDL_DestroySurface(self._source)
-            self._source = None
-        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_ARGB32, width)
-        self._pixels = bytearray(stride * height)
-        self._pixel_array = ffi.from_buffer(self._pixels)
-        self.surface = cairo.ImageSurface.create_for_data(
-            self._pixels,
-            cairo.FORMAT_ARGB32,
-            width,
-            height,
-            stride,
-        )
-        self.context = cairo.Context(self.surface)
-        # SDL borrows the same pixel buffer as Cairo.
-        self._source = sdl3.SDL_CreateSurfaceFrom(
-            width, height, sdl3.SDL_PIXELFORMAT_ARGB8888, self._pixel_array, stride
-        )
-        sdl3.SDL_SetSurfaceBlendMode(self._source, sdl3.SDL_BLENDMODE_NONE)
+        self._release_buffers()
+        self._main = _Buffer(width, height, sdl3.SDL_BLENDMODE_NONE)
+        self.surface = self._main.surface
+        self.context = self._main.context
 
 
 class Application:
