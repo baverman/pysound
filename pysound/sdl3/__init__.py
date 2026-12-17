@@ -6,6 +6,7 @@ from ._sdl3 import ffi as ffi  # type: ignore[import-not-found]
 from ._sdl3 import lib as _lib
 
 SDL_Window = NewType('SDL_Window', object)
+SDL_Surface = NewType('SDL_Surface', object)
 SDL_Renderer = NewType('SDL_Renderer', object)
 SDL_Texture = NewType('SDL_Texture', object)
 
@@ -144,6 +145,46 @@ def SDL_GetClipboardText() -> str:
         return str(ffi.string(value).decode('utf-8'))
     finally:
         _lib.SDL_free(value)
+
+
+def SDL_GetWindowSurface(window: SDL_Window) -> SDL_Surface:
+    surface = _lib.SDL_GetWindowSurface(window)
+    _require(surface)
+    return SDL_Surface(surface)
+
+
+def SDL_UpdateWindowSurface(window: SDL_Window) -> None:
+    _require(_lib.SDL_UpdateWindowSurface(window))
+
+
+def SDL_CreateSurfaceFrom(
+    width: int, height: int, pixel_format: int, pixels: object, pitch: int
+) -> SDL_Surface:
+    surface = _lib.SDL_CreateSurfaceFrom(width, height, pixel_format, pixels, pitch)
+    _require(surface)
+    return SDL_Surface(surface)
+
+
+def SDL_DestroySurface(surface: SDL_Surface) -> None:
+    _lib.SDL_DestroySurface(surface)
+
+
+def SDL_SetSurfaceBlendMode(surface: SDL_Surface, blend_mode: int) -> None:
+    _require(_lib.SDL_SetSurfaceBlendMode(surface, blend_mode))
+
+
+def SDL_BlitSurface(src: SDL_Surface, srcrect: object, dst: SDL_Surface, dstrect: object) -> None:
+    _require(_lib.SDL_BlitSurface(src, srcrect, dst, dstrect))
+
+
+def SDL_MapSurfaceRGB(surface: SDL_Surface, r: int, g: int, b: int) -> int:
+    return int(_lib.SDL_MapSurfaceRGB(surface, r, g, b))
+
+
+def SDL_FillSurfaceRects(
+    surface: SDL_Surface, rects: list[tuple[int, int, int, int]], color: int
+) -> None:
+    _require(_lib.SDL_FillSurfaceRects(surface, ffi.new('SDL_Rect[]', rects), len(rects), color))
 
 
 def SDL_CreateRenderer(window: SDL_Window, name: str | bytes | None = None) -> SDL_Renderer:

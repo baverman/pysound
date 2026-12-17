@@ -34,7 +34,8 @@ ffibuilder.cdef(
     typedef struct SDL_Window SDL_Window;
     typedef struct SDL_Renderer SDL_Renderer;
     typedef struct SDL_Texture SDL_Texture;
-    typedef struct SDL_Rect SDL_Rect;
+    typedef struct SDL_Surface SDL_Surface;
+    typedef struct SDL_Rect { int x, y, w, h; } SDL_Rect;
 
     typedef struct SDL_FRect {
         float x;
@@ -172,6 +173,16 @@ ffibuilder.cdef(
     _Bool SDL_GetWindowBordersSize(SDL_Window *window, int *top, int *left, int *bottom, int *right);
     _Bool SDL_StartTextInput(SDL_Window *window);
     _Bool SDL_StopTextInput(SDL_Window *window);
+
+    SDL_Surface *SDL_GetWindowSurface(SDL_Window *window);
+    _Bool SDL_UpdateWindowSurface(SDL_Window *window);
+    SDL_Surface *SDL_CreateSurfaceFrom(int w, int h, SDL_PixelFormat format, void *pixels, int pitch);
+    void SDL_DestroySurface(SDL_Surface *surface);
+    _Bool SDL_SetSurfaceBlendMode(SDL_Surface *surface, SDL_BlendMode blendMode);
+    _Bool SDL_BlitSurface(SDL_Surface *src, const SDL_Rect *srcrect,
+                          SDL_Surface *dst, const SDL_Rect *dstrect);
+    Uint32 SDL_MapSurfaceRGB(SDL_Surface *surface, Uint8 r, Uint8 g, Uint8 b);
+    _Bool SDL_FillSurfaceRects(SDL_Surface *dst, const SDL_Rect *rects, int count, Uint32 color);
 
     SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, const char *name);
     void SDL_DestroyRenderer(SDL_Renderer *renderer);

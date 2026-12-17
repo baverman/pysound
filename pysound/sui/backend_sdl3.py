@@ -99,19 +99,16 @@ class Window:
                 raise
             owner._owned.add(self)
         self.window_id = sdl3.SDL_GetWindowID(self._window)
-        try:
-            self._renderer = sdl3.SDL_CreateRenderer(self._window)
-        except RuntimeError:
-            sdl3.SDL_DestroyWindow(self._window)
-            raise
-        self._texture: Any = None
-        self._pixels = bytearray()
-        self._pixel_array: Any = None
+        self._source: sdl3.SDL_Surface | None = None
         self._width, self._height = self._pixel_size()
         self._device_ratio = self._width / window_width
         self.scale = zoom * self._device_ratio
-        self._create_rendering_resources(self._width, self._height)
-        self.layout()
+        try:
+            self._create_rendering_resources(self._width, self._height)
+            self.layout()
+        except Exception:
+            self.close()
+            raise
 
     @property
     def size(self) -> tuple[int, int]:
@@ -225,28 +222,25 @@ class Window:
             context.restore()
         self.surface.flush()
 
-        sdl3.SDL_UpdateTexture(
-            self._texture,
-            ffi.NULL,
-            self._pixel_array,
-            self.surface.get_stride(),
-        )
-        self._present_texture(outlines)
+        # SDL invalidates the window surface on resize.
+        target = sdl3.SDL_GetWindowSurface(self._window)
+        assert self._source is not None
+        sdl3.SDL_BlitSurface(self._source, ffi.NULL, target, ffi.NULL)
+        if outlines:
+            self._draw_outlines(target, outlines)
+        sdl3.SDL_UpdateWindowSurface(self._window)
         return True
 
-    def _present_texture(self, outlines: list[tuple[int, int, int, int]] | None = None) -> None:
-        if not self._texture:
-            return
-        destination = ffi.new(
-            'SDL_FRect *', (0, 0, self.surface.get_width(), self.surface.get_height())
-        )
-        sdl3.SDL_RenderTexture(self._renderer, self._texture, ffi.NULL, destination)
-        if outlines:
-            sdl3.SDL_SetRenderDrawColor(self._renderer, 255, 0, 255, 255)
-            for bounds in outlines:
-                rect = ffi.new('SDL_FRect *', bounds)
-                sdl3.SDL_RenderRect(self._renderer, rect)
-        sdl3.SDL_RenderPresent(self._renderer)
+    @staticmethod
+    def _draw_outlines(target: sdl3.SDL_Surface, outlines: list[tuple[int, int, int, int]]) -> None:
+        color = sdl3.SDL_MapSurfaceRGB(target, 255, 0, 255)
+        edges = []
+        for x, y, w, h in outlines:
+            edges.append((x, y, w, 1))
+            edges.append((x, y + h - 1, w, 1))
+            edges.append((x, y, 1, h))
+            edges.append((x + w - 1, y, 1, h))
+        sdl3.SDL_FillSurfaceRects(target, edges, color)
 
     def _damage_regions(self, pending: list[Rect]) -> list[Rect]:
         bounds = Rect(0, 0, self._width / self.scale, self._height / self.scale)
@@ -301,19 +295,18 @@ class Window:
             child.close()
         self._owned.clear()
         self.application._windows.pop(self.window_id, None)
-        if self._texture:
-            sdl3.SDL_DestroyTexture(self._texture)
-            self._texture = None
-        sdl3.SDL_DestroyRenderer(self._renderer)
+        if self._source is not None:
+            sdl3.SDL_DestroySurface(self._source)
+            self._source = None
         sdl3.SDL_DestroyWindow(self._window)
 
     def _pixel_size(self) -> tuple[int, int]:
         return sdl3.SDL_GetWindowSizeInPixels(self._window)
 
     def _create_rendering_resources(self, width: int, height: int) -> None:
-        if self._texture:
-            sdl3.SDL_DestroyTexture(self._texture)
-            self._texture = None
+        if self._source is not None:
+            sdl3.SDL_DestroySurface(self._source)
+            self._source = None
         stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_ARGB32, width)
         self._pixels = bytearray(stride * height)
         self._pixel_array = ffi.from_buffer(self._pixels)
@@ -325,19 +318,17 @@ class Window:
             stride,
         )
         self.context = cairo.Context(self.surface)
-        self._texture = sdl3.SDL_CreateTexture(
-            self._renderer,
-            sdl3.SDL_PIXELFORMAT_ARGB8888,
-            sdl3.SDL_TEXTUREACCESS_STREAMING,
-            width,
-            height,
+        # SDL borrows the same pixel buffer as Cairo.
+        self._source = sdl3.SDL_CreateSurfaceFrom(
+            width, height, sdl3.SDL_PIXELFORMAT_ARGB8888, self._pixel_array, stride
         )
-        sdl3.SDL_SetTextureBlendMode(self._texture, sdl3.SDL_BLENDMODE_NONE)
+        sdl3.SDL_SetSurfaceBlendMode(self._source, sdl3.SDL_BLENDMODE_NONE)
 
 
 class Application:
     def __init__(self) -> None:
         sdl3.SDL_SetHint('SDL_VIDEO_X11_ENABLE_XSYNC_EXT', '1')
+        sdl3.SDL_SetHint('SDL_FRAMEBUFFER_ACCELERATION', '0')
         sdl3.SDL_Init(sdl3.SDL_INIT_VIDEO)
         self._windows: dict[int, Window] = {}
         self._scheduled: list[tuple[float, int, ScheduledCall]] = []
