@@ -1,9 +1,12 @@
 import math
 import random
+import threading
 import time
 import wave
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from dataclasses import field as _field
 from functools import partial
 from typing import Any, ParamSpec, Protocol, TypeVar, cast, overload
 
@@ -22,6 +25,7 @@ tau = np.pi * 2
 P = ParamSpec('P')
 R = TypeVar('R')
 BufT = TypeVar('BufT', bound=AnyBuf)
+type IntBuf = np.ndarray[tuple[int], np.dtype[np.int32]]
 
 
 class MasterVolume(Protocol):
@@ -230,22 +234,25 @@ def ensure_buf(
 
 @overload
 def ensure_buf(
-    value: float | np.ndarray[tuple[int], np.dtype[np.int32]],
+    value: float | IntBuf,
     dtype: type[np.int32],
     size: int | None = None,
-    out: np.ndarray[tuple[int], np.dtype[np.int32]] | None = None,
-) -> np.ndarray[tuple[int], np.dtype[np.int32]]: ...
+    out: IntBuf | None = None,
+) -> IntBuf: ...
 
 
 def ensure_buf(
-    value: Any, dtype: Any = np.float32, size: int | None = None, out: Any = None
-) -> Any:
+    value: float | np.float32 | np.float64 | SampleBuf | IntBuf,
+    dtype: type[np.float32] | type[np.int32] = np.float32,
+    size: int | None = None,
+    out: SampleBuf | IntBuf | None = None,
+) -> SampleBuf | IntBuf:
     if type(value) in (int, float, np.float64, np.float32):
         if out is not None:
             out[:] = value
             return out
         return np.full(size or BUFSIZE, value, dtype=dtype)
-    return value
+    return value  # type: ignore[return-value]
 
 
 def as_audio(buf: AnyBuf) -> AudioBuf:
@@ -262,7 +269,7 @@ def pass_buf(buf: SampleBuf | None, channels: None = None) -> SampleBuf: ...
 def pass_buf(buf: AudioBuf | None, channels: int) -> AudioBuf: ...
 
 
-def pass_buf(buf: SampleBuf | AudioBuf | None, channels: int | None = None) -> Any:
+def pass_buf(buf: AnyBuf | None, channels: int | None = None) -> AnyBuf:
     if buf is None:
         if channels is None:
             buf = np.full(BUFSIZE, 0, dtype=np.float32)
@@ -383,19 +390,6 @@ def ensure_gen(
     return thing
 
 
-class menv:
-    def __init__(self, *envs: Any) -> None:
-        self._envs = envs
-
-    def stop(self, wait_decay: bool | None = None) -> None:
-        for e in self._envs:
-            e.stop(wait_decay)
-
-    @property
-    def active(self) -> bool:
-        return any(it.active for it in self._envs)
-
-
 class _Voice:
     def __init__(self, synth: Synth) -> None:
         self.synth = synth
@@ -453,7 +447,7 @@ class voices:
         oldest = next(note for note in self._held if note in self._assigned)
         return self._assigned.pop(oldest)
 
-    def note_on(self, _channel: Any, mnote: int, volume: float) -> None:
+    def note_on(self, _channel: int, mnote: int, volume: float) -> None:
         if self.count == 0:
             return
         voice = self._allocate(mnote)
@@ -462,7 +456,7 @@ class voices:
         voice.assign(mnote, volume)
         self._assigned[mnote] = voice
 
-    def note_off(self, _channel: Any, mnote: int) -> None:
+    def note_off(self, _channel: int, mnote: int) -> None:
         if mnote not in self._held:
             return
         del self._held[mnote]
@@ -495,11 +489,17 @@ class voices:
         return result
 
 
+class PlayerVoice(Protocol):
+    def note_on(self, channel: int, note: int, volume: float, /) -> None: ...
+    def note_off(self, channel: int, note: int, /) -> None: ...
+    def __call__(self, result: AudioBuf, /) -> AudioBuf: ...
+
+
 class Player:
     def __init__(self) -> None:
-        self.channels: dict[int, Any] = {}
+        self.channels: dict[int, PlayerVoice] = {}
 
-    def set_voice(self, channel: int, env_synth: Any) -> None:
+    def set_voice(self, channel: int, env_synth: PlayerVoice) -> None:
         self.channels[channel] = env_synth
 
     def note_on(self, channel: int, mnote: int, volume: float) -> None:
@@ -521,8 +521,19 @@ class Player:
         return result
 
 
-def midi_player(ctl: Any, player: Player) -> None:
-    notes = ctl['midi_notes']
+type MidiNoteEvent = tuple[int, tuple[int, int, int]]
+
+
+@dataclass(kw_only=True)
+class InputState:
+    """Keyboard and MIDI input for controls that opt in to note playback."""
+
+    keys: tuple[int, ...] = _field(default=(), metadata={'pysound.ignore': True})
+    midi_notes: deque[MidiNoteEvent] = _field(default_factory=deque, metadata={'pysound.ignore': True})
+
+
+def midi_player(ctl: InputState, player: Player) -> None:
+    notes = ctl.midi_notes
     while notes:
         etype, (ch, note, velocity) = notes.popleft()
         print(time.time(), etype, ch, note)
@@ -536,15 +547,15 @@ def kbd_player(
     channel: int = 0,
     octave: int = 4,
     volume: float = 1.0,
-) -> Callable[[Any, Player], None]:
+) -> Callable[[InputState, Player], None]:
     from . import keys
 
-    state: set[Any] = set()
+    state: set[int] = set()
 
-    def step(ctl: Any, player: Player) -> None:
+    def step(ctl: InputState, player: Player) -> None:
         nonlocal state
-        old_state = set(state)
-        pressed = set(it for it in getattr(ctl, 'keys', []) if it in keys.KEYNOTES)
+        old_state = state
+        pressed = {key for key in ctl.keys if key in keys.KEYNOTES}
         state = pressed
 
         for key in old_state - pressed:
@@ -556,7 +567,9 @@ def kbd_player(
     return step
 
 
-def fft_plot(signal: SampleBuf, window: int = 2048, crop: int = 0) -> tuple[Any, Any]:
+def fft_plot(
+    signal: SampleBuf, window: int = 2048, crop: int = 0
+) -> tuple[np.ndarray[tuple[int], np.dtype[np.float64]], SampleBuf]:
     return np.fft.rfftfreq(window, 1 / FREQ)[crop:], 2 / window * np.abs(
         np.fft.rfft(signal, window)
     )[crop:]
@@ -760,41 +773,6 @@ def reverb(max_duration: float = 0.5) -> Callable[[AnyBuf, float, float], AudioB
     return process
 
 
-class Buffer:
-    def __init__(self, duration: float, dtype: Any = np.float32) -> None:
-        self.length = sps(duration)
-        self.buf: np.ndarray[tuple[int], np.dtype[Any]] = ensure_buf(
-            0, dtype=dtype, size=self.length * 2
-        )
-        self.pos = 0
-
-    def write(self, data: np.ndarray[tuple[int], np.dtype[Any]]) -> None:
-        dlen = len(data)
-        assert dlen <= self.length
-        p2 = self.pos + self.length
-        self.buf[self.pos : self.pos + dlen] = data
-        if p2 + dlen >= self.length * 2:
-            rest = (p2 + dlen + 1) % (self.length * 2)
-            self.buf[p2 : p2 + dlen - rest] = data[:-rest]
-            self.buf[:rest] = data[-rest:]
-        else:
-            self.buf[p2 : p2 + dlen] = data
-        self.pos = (self.pos + dlen) % self.length
-
-    def get(
-        self,
-        duration: float | None = None,
-    ) -> np.ndarray[tuple[int], np.dtype[Any]]:
-        if duration:
-            size = sps(duration)
-            assert size <= self.length
-        else:
-            size = self.length
-
-        p = (self.pos - size) % self.length
-        return self.buf[p : p + size]
-
-
 def env_adsr(
     last: float = 0.0,
     stopped: bool = False,
@@ -900,8 +878,7 @@ def play(
     ctl: MasterVolume,
     gen: AnyStream | Callable[[], AnyBuf | None],
     dist_cb: Callable[[], None] | None = None,
-    wavfile: Any = None,
-    stop: Any = None,
+    stop: threading.Event | None = None,
 ) -> None:
     import sounddevice as sd  # type: ignore[import-untyped]
 
@@ -932,76 +909,6 @@ def play(
             print('Underflow!!!', af)
 
     stream.stop()
-
-
-def play_sdl(
-    ctl: MasterVolume,
-    gen: SampleStream,
-    dist_cb: Callable[[], None] | None = None,
-    wavfile: Any = None,
-    stop: Any = None,
-) -> None:
-    from ctypes import byref, memmove
-
-    import sdl2
-
-    cnt = 0
-    max_p = 0.0
-    dc = dcfilter()
-    lastbuf = Buffer(3.0, dtype=np.int16)
-
-    def handle_sound(_userdata: Any, stream: Any, length: int) -> None:
-        nonlocal cnt, max_p
-        s = time.perf_counter()
-
-        frame = next(gen, None)
-        if frame is None:
-            return
-
-        frame = dc(frame)
-        frame *= ctl.master_volume
-        if np.max(np.abs(frame)) >= 1:
-            if dist_cb:
-                dist_cb()
-            else:
-                print('Distortion!!!')
-
-        frame[frame > 0.99] = 0.99
-        frame[frame < -0.99] = -0.99
-        pcm_frame = (frame * 32767).astype(np.int16)
-
-        memmove(stream, pcm_frame.ctypes.data, length)
-
-        lastbuf.write(pcm_frame)
-        if wavfile:
-            wavfile.writeframesraw(pcm_frame)
-
-        dur = time.perf_counter() - s
-        if dur > max_p:
-            max_p = dur
-
-    sdl2.SDL_Init(sdl2.SDL_INIT_AUDIO)
-    spec = sdl2.SDL_AudioSpec(
-        FREQ, sdl2.AUDIO_S16LSB, 1, BUFSIZE, sdl2.SDL_AudioCallback(handle_sound)
-    )
-    target = sdl2.SDL_AudioSpec(0, 0, 0, 0)
-    dev = sdl2.SDL_OpenAudioDevice(None, 0, byref(spec), byref(target), 0)
-    assert target.freq == FREQ, target.freq
-    assert target.size == BUFSIZE * 2, target.size
-
-    sdl2.SDL_PauseAudioDevice(dev, 0)
-
-    if stop:
-        stop.wait()
-    else:
-        while True:
-            time.sleep(1000)
-
-    print('@@ max process time', max_p)
-    sdl2.SDL_CloseAudioDevice(dev)
-
-    with open_wav('/tmp/debug.wav', 1) as dw:
-        dw.writeframesraw(lastbuf.get())
 
 
 def render_to_file(

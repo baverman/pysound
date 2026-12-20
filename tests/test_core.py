@@ -3,10 +3,33 @@ import math
 import numpy as np
 
 from pysound import core
+from pysound.keys import Scancode
 from pysound.types import AnyBuf
 
 core.FREQ = 1000
 core.BUFSIZE = 64
+
+
+def test_input_state_drives_keyboard_and_midi_players() -> None:
+    class RecordingPlayer(core.Player):
+        def note_on(self, channel: int, mnote: int, volume: float) -> None:
+            events.append((channel, mnote, volume))
+
+        def note_off(self, channel: int, mnote: int) -> None:
+            events.append((channel, mnote, 0.0))
+
+    events: list[tuple[int, int, float]] = []
+    player = RecordingPlayer()
+    state = core.InputState(keys=(Scancode.Z,))
+    step = core.kbd_player()
+    step(state, player)
+    state.keys = ()
+    step(state, player)
+    state.midi_notes.extend([(1, (2, 60, 127)), (0, (2, 60, 0))])
+    assert not core.InputState().midi_notes
+    core.midi_player(state, player)
+    assert not state.midi_notes
+    assert events == [(0, 48, 1.0), (0, 48, 0.0), (2, 60, 1.0), (2, 60, 0.0)]
 
 
 def test_pitch_conversions() -> None:

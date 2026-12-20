@@ -8,6 +8,7 @@ from dataclasses import MISSING, Field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, cast, get_type_hints
 
+from ..core import InputState
 from ..sui import Application, Window
 from ..sui.events import EventType, KeyEvent
 from ..sui.layout import Align
@@ -120,7 +121,7 @@ class App[T]:
     def _start_keyboard(self) -> None:
         """Keep the bound state in sync with SDL keyboard events."""
 
-        if self.window is None:
+        if self.window is None or not isinstance(self._state, InputState):
             return
         if not self._keyboard_started:
             self.window.add_key_listener(self._handle_key)
@@ -137,8 +138,8 @@ class App[T]:
             self._sync_keyboard()
 
     def _sync_keyboard(self) -> None:
-        if self._state is not None:
-            cast(Any, self._state).keys = tuple(sorted(self._pressed_keys))
+        if isinstance(self._state, InputState):
+            self._state.keys = tuple(sorted(self._pressed_keys))
 
     def _build_dataclass(
         self,
@@ -154,6 +155,8 @@ class App[T]:
         new_line = False
 
         for model_field in fields(model_type):
+            if model_field.metadata.get('pysound.ignore'):
+                continue
             config = _config_for(model_field)
             if config.hidden:
                 continue

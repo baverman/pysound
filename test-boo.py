@@ -43,7 +43,7 @@ class Arp:
 
 
 @dataclass(kw_only=True)
-class Controls:
+class Controls(ps.InputState):
     master_volume: float = field(0.2, range=(0, 1), resolution=0.01)
     tempo: float = field(220, range=(50, 600), nl=True)
     osc: Osc

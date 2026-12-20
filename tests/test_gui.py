@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pysound import sdl3
+from pysound import InputState, sdl3
 from pysound.gui.app import App
 from pysound.gui.controls import Scale, VScale, field, pow2
 from pysound.gui.widgets import format_si
@@ -229,13 +229,19 @@ def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_app_updates_keyboard_state_from_sdl_events(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
-    state = Controls()
-    app = App(Controls, title='keyboard test')
+
+    @dataclass
+    class KeyboardControls(InputState):
+        gain: float = 0.5
+
+    state = KeyboardControls()
+    app = App(KeyboardControls, title='keyboard test')
     app.bind(state)
     app.build()
+    assert app.application is not None
     try:
-        assert vars(state)['keys'] == ()
-        assert app.application is not None
+        assert set(app.widgets) == {'gain'}
+        assert not state.keys
         assert app.window is not None
         event = ffi.new('SDL_Event *')
         event.key.type = sdl3.SDL_EVENT_KEY_DOWN
@@ -245,13 +251,13 @@ def test_app_updates_keyboard_state_from_sdl_events(monkeypatch: pytest.MonkeyPa
 
         app.application._process_event(event)
 
-        assert vars(state)['keys'] == (Scancode.Z,)
+        assert state.keys == (Scancode.Z,)
 
         event.window.type = sdl3.SDL_EVENT_WINDOW_FOCUS_LOST
         event.window.windowID = app.window.window_id
         app.application._process_event(event)
 
-        assert vars(state)['keys'] == (Scancode.Z,)
+        assert state.keys == (Scancode.Z,)
 
         event.key.type = sdl3.SDL_EVENT_KEY_UP
         event.key.windowID = app.window.window_id
@@ -259,6 +265,18 @@ def test_app_updates_keyboard_state_from_sdl_events(monkeypatch: pytest.MonkeyPa
         event.key.key = ord('z')
         app.application._process_event(event)
 
-        assert vars(state)['keys'] == ()
+        assert not state.keys
+    finally:
+        app.application.close()
+
+
+def test_app_does_not_inject_keys_into_plain_controls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('SDL_VIDEODRIVER', 'dummy')
+    state = Controls()
+    app = App(Controls).build()
+    assert app.application is not None
+    try:
+        app.bind(state)
+        assert not hasattr(state, 'keys')
     finally:
         app.application.close()

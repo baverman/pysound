@@ -28,7 +28,7 @@ from .controls import (
 ChangeCallback = Callable[[float], None]
 DEFAULT_GAP = 8.0
 _CONTROL_GAP = 4.0
-_SI_PREFIXES = dict(enumerate([*'qryzafpnµm', '', *'kMGTPEZYRQ'], -10))
+_SI_PREFIXES: dict[int, str] = dict(enumerate([*'qryzafpnµm', '', *'kMGTPEZYRQ'], -10))
 
 @dataclass
 class Control:
