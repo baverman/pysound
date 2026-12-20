@@ -11,12 +11,31 @@ import pytest
 from pysound import sdl3
 from pysound.gui.app import App
 from pysound.gui.controls import Scale, VScale, field, pow2
+from pysound.gui.widgets import format_si
 from pysound.keys import Scancode
 from pysound.sdl3 import ffi
 from pysound.sui.widgets.grid import Grid
 from pysound.sui.widgets.knob import Knob
 from pysound.sui.widgets.segmented import SegmentedSelector
 from pysound.sui.widgets.slider import Slider
+
+
+@pytest.mark.parametrize(
+    ('value', 'expected'),
+    [
+        (0, '0'),
+        (0.0001234, '123µ'),
+        (-0.012345, '-12.3m'),
+        (0.9995, '1'),
+        (1.2345, '1.23'),
+        (999.4, '999'),
+        (999.5, '1k'),
+        (-999500, '-1M'),
+        (12345, '12.3k'),
+    ],
+)
+def test_format_si(value: float, expected: str) -> None:
+    assert format_si(value) == expected
 
 
 @dataclass
@@ -113,7 +132,7 @@ def test_app_maps_state_to_widgets(monkeypatch: pytest.MonkeyPatch) -> None:
         assert (gain.from_, gain.to) == (1.0, 0.0)
         assert gain.value == 0.25
         assert gain.value_label is not None
-        assert gain.value_label(gain.value) == '0.25'
+        assert gain.value_label(gain.value) == '250m'
 
         state.gain = 0.0
         app._load_state()
@@ -202,7 +221,7 @@ def test_knob_field_uses_knob_widget(monkeypatch: pytest.MonkeyPatch) -> None:
         knob = list(_control(app, ('amount',)).iter_children())[-1]
         assert isinstance(knob, Knob)
         assert 0 < knob.value < 1
-        assert knob._format_value() == '250.8'
+        assert knob._format_value() == '251'
     finally:
         assert app.application is not None
         app.application.close()

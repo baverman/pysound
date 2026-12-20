@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from .controls import (
 ChangeCallback = Callable[[float], None]
 DEFAULT_GAP = 8.0
 _CONTROL_GAP = 4.0
+_SI_PREFIXES = dict(enumerate([*'qryzafpnµm', '', *'kMGTPEZYRQ'], -10))
 
 @dataclass
 class Control:
@@ -103,14 +105,33 @@ def pack(
     parent.append(Cell(widget, align=alignment))
 
 
+def format_si(value: float) -> str:
+    """Format a parameter with three significant digits and an SI prefix."""
+    if value == 0:
+        return '0'
+    if not math.isfinite(value):
+        return str(value)
+
+    index = math.floor(math.log10(abs(value)) / 3)
+    if index not in _SI_PREFIXES:
+        return f'{value:.3g}'
+    scaled = value / 1000**index
+    text = f'{scaled:.3g}'
+    # Rounding a magnitude of 999.5 or more produces 1e+03.
+    if 'e' in text:
+        index += 1
+        if index not in _SI_PREFIXES:
+            return f'{value:.3g}'
+        text = '-1' if value < 0 else '1'
+    return text + _SI_PREFIXES[index]
+
+
 def _value_formatter(info: FieldInfo) -> Callable[[float], str]:
     minimum, maximum = _range_for(info)
 
     def format_value(control: float) -> str:
         value = _value_from_control(control, minimum, maximum, info.config.map)
-        if abs(value) > 9999:
-            return str(round(value))
-        return f'{value:.4g}'
+        return format_si(value)
 
     return format_value
 
