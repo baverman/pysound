@@ -4,7 +4,7 @@ import numpy as np
 
 from pysound import core
 from pysound.keys import Scancode
-from pysound.types import AnyBuf
+from pysound.types import AnyBuf, AudioBuf
 
 core.FREQ = 1000
 core.BUFSIZE = 64
@@ -167,6 +167,18 @@ def test_allpass() -> None:
     result = effect(signal, 2, 0.5)
 
     assert result[:7].tolist() == [-0.5, 0, 0.75, 0, 0.375, 0, 0.1875]
+
+
+def test_allpass_stereo_has_independent_channel_history() -> None:
+    effect = core.allpass()
+    mono = core.allpass()
+    stereo = core.pass_buf(None, 2)
+    stereo[1, -1] = 1
+    for _ in range(2):
+        result = effect(stereo, 2, 0.5)
+        np.testing.assert_array_equal(result[0], 0)
+        np.testing.assert_array_equal(result[1], mono(stereo[1], 2, 0.5))
+        stereo.fill(0)
 
 
 class _Envelope:
@@ -351,3 +363,48 @@ def test_voices_hard_limit_includes_releasing_voices() -> None:
     player()
     assert len(instrument.synths) == 3
     assert released.params[-1] == core.Params(core.mtop(56), trigger=0)
+
+
+def test_fx_optional_buffer_and_effect_order() -> None:
+    source = core.voices(_Synth())
+    render = core.fx(source, lambda buf: buf + 2, lambda buf: buf * 3)
+    np.testing.assert_array_equal(render(), 6)
+    result = core.pass_buf(None, 2)
+    result.fill(1)
+    np.testing.assert_array_equal(render(result), 9)
+
+
+def test_player_isolates_and_reuses_channel_buffers() -> None:
+    player = core.Player()
+    first = core.voices(_Synth())
+    second = core.voices(_Synth())
+    buffers: list[AudioBuf] = []
+
+    def mute(buf: AudioBuf) -> AudioBuf:
+        buffers.append(buf)
+        buf.fill(0)
+        return buf
+
+    player.set_voice(0, first)
+    player.set_voice(1, second, core.fx(second, mute))
+    player.note_on(0, 60, 1)
+    player.note_on(1, 64, 1)
+    for _ in range(2):
+        result = core.pass_buf(None, 2)
+        result.fill(2)
+        assert player(result) is result
+        np.testing.assert_allclose(result[:, -1], 3)
+    assert buffers[0] is buffers[1]
+
+
+def test_player_renders_effect_tail_after_voice_release() -> None:
+    player = core.Player()
+    instrument = core.voices(_Synth())
+    reverb = core.reverb()
+    player.set_voice(0, instrument, core.fx(instrument, lambda buf: reverb(buf, 53, 0.9)))
+    player.note_on(0, 60, 1)
+    player()
+    player.note_off(0, 60)
+    player()
+    assert len(instrument) == 0
+    assert any(np.any(player()) for _ in range(10))

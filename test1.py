@@ -4,11 +4,13 @@ from dataclasses import dataclass
 import sh101
 
 # import dfam
-from pysound import BUFSIZE, FREQ, InputState, Player, gui, kbd_player, tntparser, voices
+from pysound import BUFSIZE, FREQ, InputState, Player, fx, gui, kbd_player, tntparser, voices
+from pysound import modules as m
 from pysound.gui import field
 from pysound.types import AudioStream
 
 
+@dataclass(kw_only=True)
 class Controls(InputState):
     master_volume: float = field(0.2, range=(0, 1), resolution=0.01)
     tempo: float = field(220, range=(50, 600), nl=True)
@@ -32,7 +34,9 @@ def gen(ctl: Controls) -> AudioStream:
     taker = tntparser.take_until(notes.loop())
 
     player = Player()
-    player.set_voice(0, voices(sh101.synth(ctl.sh101)))
+    instrument = voices(sh101.synth(ctl.sh101))
+    source = fx(instrument, m.reverb(ctl.sh101.fx), m.volume(ctl.sh101.fx))
+    player.set_voice(0, instrument, source)
 
     seq = tntparser.player_event_adapter(FREQ, BUFSIZE)
     kp = kbd_player(channel=0)

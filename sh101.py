@@ -217,17 +217,13 @@ def synth(ctl: Sh101) -> ps.Synth:
     vcf_p = vcf(ctl)
     lfo_s = lfo(ctl)
     pitch_line = line()
-    rvr_lp = filters.lowpass()
-    rvr = ps.reverb(5)
-    ap = ps.allpass(0.1)
     gate_filter = filters.lowpass()
 
     @ps.synth(env)
     def gen(params: ps.Params) -> AnyBuf:
         base_pitch = params.pitch + OCTAVES[int(ctl.vco.octave)]
-        pitch: float | SampleBuf = base_pitch
-        if ctl.vco.porta > 0 and not isinstance(base_pitch, np.ndarray):
-            pitch = pitch_line(base_pitch, ctl.vco.porta)
+        porta = ctl.vco.porta
+        pitch = pitch_line(base_pitch, porta) if porta > 0 else base_pitch
         lfo_frame = lfo_s()
         env_value = env(
             ctl.env.attack,
@@ -239,7 +235,7 @@ def synth(ctl: Sh101) -> ps.Synth:
         )
         gate_value = gate_filter(ensure_buf(params.gate), 0.05)
         ev = gate_value if ctl.vca.mode == 1 else env_value
-        dry = (
+        return (
             vcf_p(
                 vco_s(pitch, lfo_frame, env_value),
                 env_value,
@@ -247,8 +243,5 @@ def synth(ctl: Sh101) -> ps.Synth:
             )
             * ev
         )
-
-        rvr_wet = rvr(rvr_lp(ap(dry, 7, 0.9), 0.1), 53, ctl.fx.decay)
-        return (dry + rvr_wet * ctl.fx.reverb) * ctl.fx.volume
 
     return gen

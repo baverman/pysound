@@ -1,8 +1,39 @@
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, Protocol
 
 from pysound import core
-from pysound.types import SampleBuf
+from pysound.types import AudioBuf, SampleBuf
+
+
+class ReverbCtl(Protocol):
+    reverb: float
+    decay: float
+
+
+class VolumeCtl(Protocol):
+    volume: float
+
+
+def reverb(ctl: ReverbCtl) -> core.Effect:
+    ap = core.allpass()
+    lowpass = core.filters.lowpass()
+    reverb = core.reverb()
+
+    def process(dry: AudioBuf) -> AudioBuf:
+        wet = reverb(lowpass(ap(dry, 7, 0.9), 0.1), 53, ctl.decay)
+        wet *= ctl.reverb
+        dry += wet
+        return dry
+
+    return process
+
+
+def volume(ctl: VolumeCtl) -> core.Effect:
+    def process(buf: AudioBuf) -> AudioBuf:
+        buf *= ctl.volume
+        return buf
+
+    return process
 
 type EventAction = tuple[Callable[..., Any], tuple[Any, ...]]
 type TimedEvent = tuple[int, EventAction]

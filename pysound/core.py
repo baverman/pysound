@@ -44,7 +44,7 @@ class Tempo(Protocol):
 class Params:
     """Control signals supplied to a synth for one audio block."""
 
-    pitch: float | SampleBuf
+    pitch: float
     gate: float | SampleBuf = 1.0
     trigger: float | SampleBuf = 0.0
 
@@ -489,25 +489,63 @@ class voices:
         return result
 
 
-class PlayerVoice(Protocol):
+class NoteReceiver(Protocol):
     def note_on(self, channel: int, note: int, volume: float, /) -> None: ...
     def note_off(self, channel: int, note: int, /) -> None: ...
-    def __call__(self, result: AudioBuf, /) -> AudioBuf: ...
+
+
+class AudioSource(Protocol):
+    def __call__(self, result: AudioBuf | None = None, /) -> AudioBuf: ...
+
+
+class PlayerVoice(NoteReceiver, AudioSource, Protocol): ...
+
+
+type Effect = Callable[[AudioBuf], AudioBuf]
+
+
+def fx(source: AudioSource, *effects: Effect) -> AudioSource:
+    """Process the source's entire block, including any audio already in result."""
+
+    def render(result: AudioBuf | None = None) -> AudioBuf:
+        buf = source(result)
+        for process in effects:
+            buf = process(buf)
+        return buf
+
+    return render
+
+
+@dataclass
+class _Channel:
+    receiver: NoteReceiver
+    source: AudioSource
+    buf: AudioBuf
 
 
 class Player:
     def __init__(self) -> None:
-        self.channels: dict[int, PlayerVoice] = {}
+        self.channels: dict[int, _Channel] = {}
 
-    def set_voice(self, channel: int, env_synth: PlayerVoice) -> None:
-        self.channels[channel] = env_synth
+    @overload
+    def set_voice(self, channel: int, receiver: PlayerVoice) -> None: ...
+
+    @overload
+    def set_voice(self, channel: int, receiver: NoteReceiver, source: AudioSource) -> None: ...
+
+    def set_voice(
+        self, channel: int, receiver: NoteReceiver, source: AudioSource | None = None
+    ) -> None:
+        if source is None:
+            source = cast(PlayerVoice, receiver)
+        self.channels[channel] = _Channel(receiver, source, pass_buf(None, 2))
 
     def note_on(self, channel: int, mnote: int, volume: float) -> None:
-        self.channels[channel].note_on(channel, mnote, volume)
+        self.channels[channel].receiver.note_on(channel, mnote, volume)
 
     def note_off(self, channel: int, mnote: int) -> None:
         try:
-            self.channels[channel].note_off(channel, mnote)
+            self.channels[channel].receiver.note_off(channel, mnote)
         except KeyError:
             pass
 
@@ -516,8 +554,9 @@ class Player:
 
     def __call__(self, result: AudioBuf | None = None) -> AudioBuf:
         result = pass_buf(result, 2)
-        for es in self.channels.values():
-            result = es(result)
+        for channel in self.channels.values():
+            channel.buf.fill(0)
+            result += channel.source(channel.buf)
         return result
 
 
@@ -737,15 +776,23 @@ def delay(
     return process
 
 
-def allpass(max_duration: float = 0.1) -> Callable[[SampleBuf, float, float], SampleBuf]:
-    buf = cfilters.init_ring_buf(sps(max_duration))
-    result = np.zeros(BUFSIZE, dtype=np.float32)
+class allpass:
+    def __init__(self, max_duration: float = 0.1) -> None:
+        self.buffers = [cfilters.init_ring_buf(sps(max_duration)) for _ in range(MAX_CHANNELS)]
+        self.result = np.empty((MAX_CHANNELS, BUFSIZE), dtype=np.float32)
 
-    def process(sig: SampleBuf, delay: float, gain: float) -> SampleBuf:
-        cfilters.allpass(buf, result, sig, sps(delay / 1000), gain)
-        return result
+    @overload
+    def __call__(self, sig: SampleBuf, delay: float, gain: float) -> SampleBuf: ...
 
-    return process
+    @overload
+    def __call__(self, sig: AudioBuf, delay: float, gain: float) -> AudioBuf: ...
+
+    def __call__(self, sig: AnyBuf, delay: float, gain: float) -> AnyBuf:
+        audio = as_audio(sig)
+        samples = sps(delay / 1000)
+        for i in range(audio.shape[0]):
+            cfilters.allpass(self.buffers[i], self.result[i], audio[i], samples, gain)
+        return self.result[0] if sig.ndim == 1 else self.result[: audio.shape[0]]
 
 
 def reverb(max_duration: float = 0.5) -> Callable[[AnyBuf, float, float], AudioBuf]:
