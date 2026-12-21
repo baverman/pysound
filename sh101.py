@@ -1,5 +1,6 @@
 # PD tutorial creating Roland SH-101 https://youtu.be/yni40cs8W24
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
@@ -42,7 +43,6 @@ class Vco:
     mod: float = field(0, range=(0, 1), map=pow3, widget=VScale)
     octave: int = field(2, choices=('2', '4', '8', '16', '32'))
     pw: float = field(0, range=(0, 0.4), widget=VScale)
-    angle: float = field(1, range=(1, 1.7), label='Ang', widget=VScale)
     pw_mod: int = field(1, choices=('LFO', 'MAN', 'ENV'), label='PW Mod')
 
 
@@ -154,7 +154,16 @@ def vco(
         env_value: SampleBuf,
     ) -> SampleBuf:
         base_pitch = pitch
-        pitch = pitch + ctl.vco.mod * (lfo.selected - 0.5) / 3.0
+        if ctl.lfo.form == 3:
+            # compensate for mean freq
+            a = ctl.vco.mod * 2
+            x = a * math.log(2)
+            bias = math.log2(math.sinh(x) / x) if x else 0.0
+            pitch = pitch + (lfo.selected - 0.5) * 2 * a - bias
+        else:
+            # lfo [0, 1] -> +/- 4 semitones pitch
+            mod_mult = 2 * 4 / 12
+            pitch = pitch + ctl.vco.mod * (lfo.selected - 0.5) * mod_mult
 
         if ctl.vco.pw_mod == 0:
             pw = ctl.vco.pw * lfo.triangle
